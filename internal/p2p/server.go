@@ -2,6 +2,7 @@ package p2p
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/big"
@@ -27,6 +28,7 @@ type Backend interface {
 	MempoolIDs() []core.Hash
 	ProcessBlock(b *core.Block, source string) (*core.ProcessResult, error)
 	AcceptTx(tx *core.Tx, source string) (core.Hash, error)
+	MissingParents(tx *core.Tx) []core.Hash
 }
 
 type Config struct {
@@ -53,6 +55,8 @@ type Server struct {
 	peers   map[*Peer]struct{}
 	dialing map[string]bool
 	lastDNS time.Time
+
+	extraInFlight bool // há uma conexão de diversidade sendo discada
 
 	quit chan struct{}
 	wg   sync.WaitGroup
@@ -218,28 +222,128 @@ func (s *Server) maintainConnections() {
 
 	connected := map[uint64]bool{}
 	connectedAddr := map[string]bool{}
+	outByGroup := map[string]int{} // conexões de saída (e discagens) por grupo de rede
 	for _, p := range s.Peers() {
 		connected[p.nodeID()] = true
 		connectedAddr[p.addr] = true
 		p.mu.Lock()
 		connectedAddr[p.listenAddr] = true
 		p.mu.Unlock()
+		if !p.inbound {
+			outByGroup[NetGroup(p.addr)]++
+		}
 	}
-	_, out := s.counts()
-	for _, addr := range s.book.Candidates(func(a *AddrInfo) bool {
+	s.mu.Lock()
+	for addr := range s.dialing {
+		outByGroup[NetGroup(addr)]++
+	}
+	s.mu.Unlock()
+	cands := s.book.Candidates(func(a *AddrInfo) bool {
 		return connectedAddr[a.Addr] || (a.NodeID != 0 && connected[a.NodeID])
-	}) {
-		if out >= s.cfg.MaxOutbound {
-			break
+	})
+	_, out := s.counts()
+
+	// 1ª passada: grupos de rede onde ainda não temos ninguém (diversidade).
+	// 2ª passada: completa as vagas com quem sobrar.
+	for pass := 0; pass < 2; pass++ {
+		for _, addr := range cands {
+			g := NetGroup(addr)
+			if pass == 0 && outByGroup[g] > 0 {
+				continue
+			}
+			extra := false
+			if out >= s.cfg.MaxOutbound {
+				// Vagas cheias: só vale uma conexão EXTRA para um grupo novo, e
+				// só se todas as saídas estão concentradas em poucos grupos.
+				if pass != 0 || len(outByGroup) >= 2 || s.extraDialing() {
+					continue
+				}
+				extra = true
+			}
+			s.mu.Lock()
+			busy := s.dialing[addr]
+			s.mu.Unlock()
+			if busy {
+				continue
+			}
+			out++
+			outByGroup[g]++
+			if extra {
+				go s.dialExtra(addr)
+			} else {
+				go s.dial(addr)
+			}
 		}
+	}
+}
+
+// NetGroup agrupa endereços pela "vizinhança" de rede, como o Bitcoin Core
+// (que usa /16 para IPv4): nós do mesmo grupo tendem a cair juntos numa
+// partição, então conexões em grupos diferentes deixam a rede mais robusta.
+func NetGroup(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return host
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return fmt.Sprintf("%d.%d", v4[0], v4[1])
+	}
+	return ip.Mask(net.CIDRMask(32, 128)).String()
+}
+
+func (s *Server) extraDialing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.extraInFlight
+}
+
+// dialExtra: conexão de diversidade acima do limite. Se completar o
+// handshake, onVerack desliga uma saída do grupo mais representado.
+func (s *Server) dialExtra(addr string) {
+	s.mu.Lock()
+	s.extraInFlight = true
+	s.mu.Unlock()
+	defer func() {
 		s.mu.Lock()
-		busy := s.dialing[addr]
+		s.extraInFlight = false
 		s.mu.Unlock()
-		if busy {
-			continue
+	}()
+	s.dial(addr)
+}
+
+// rebalance: se passamos do limite de saídas (por causa de uma conexão de
+// diversidade), desliga uma saída do grupo com mais conexões, preservando a nova.
+func (s *Server) rebalance(keep *Peer) {
+	byGroup := map[string][]*Peer{}
+	total := 0
+	for _, p := range s.Peers() {
+		p.mu.Lock()
+		ready := p.ready
+		p.mu.Unlock()
+		if !p.inbound && ready {
+			g := NetGroup(p.addr)
+			byGroup[g] = append(byGroup[g], p)
+			total++
 		}
-		out++
-		go s.dial(addr)
+	}
+	if total <= s.cfg.MaxOutbound {
+		return
+	}
+	var victimGroup string
+	for g, ps := range byGroup {
+		if g != NetGroup(keep.addr) && len(ps) > len(byGroup[victimGroup]) {
+			victimGroup = g
+		}
+	}
+	if ps := byGroup[victimGroup]; len(ps) > 1 {
+		v := ps[rand.Intn(len(ps))]
+		s.event("peer", "diversidade: nova conexão com o grupo %s; liberando vaga de %s (grupo %s tinha %d saídas)",
+			NetGroup(keep.addr), v.addr, victimGroup, len(ps))
+		v.Close("rebalanceamento de grupos de rede")
 	}
 }
 
@@ -466,6 +570,7 @@ func (s *Server) onVerack(p *Peer) {
 	s.event("peer", "conectado a %s (%s, altura %d)", p.addr, dir, height)
 	if !p.inbound {
 		s.book.Good(p.addr, nodeID)
+		s.rebalance(p)
 	}
 	// Aprendemos onde esse nó escuta: vira candidato e é divulgado via addr.
 	if s.book.Add(listen, "peer:"+p.addr, false) {
@@ -665,8 +770,19 @@ func (s *Server) onTx(p *Peer, m *Message) {
 	}
 	id := msg.Tx.ID()
 	p.markKnown(id)
-	if _, err := s.backend.AcceptTx(msg.Tx, p.addr); err == nil {
+	_, err = s.backend.AcceptTx(msg.Tx, p.addr)
+	switch {
+	case err == nil:
 		s.AnnounceTx(id, p)
+	case errors.Is(err, core.ErrOrphanTx):
+		// Chegou a filha antes do pai: pedimos o pai a quem nos mandou a filha.
+		var want []InvItem
+		for _, parent := range s.backend.MissingParents(msg.Tx) {
+			want = append(want, InvItem{InvTx, parent})
+		}
+		if len(want) > 0 {
+			p.Send(newMessage(MsgGetData, InvMsg{want}))
+		}
 	}
 }
 

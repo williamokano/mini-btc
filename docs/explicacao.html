@@ -89,7 +89,12 @@
   <a href="#security"><span>09</span>Segurança (§11)</a>
   <a href="#complexity"><span>10</span>Quão complexo é?</a>
   <a href="#run"><span>11</span>Rodando com Docker</a>
-  <a href="#future"><span>12</span>Próximos passos</a>
+  <a href="#fees"><span>12</span>Mercado de taxas</a>
+  <a href="#bridges"><span>13</span>Pontes e grupos de rede</a>
+  <a href="#doublespend"><span>14</span>Partições e gasto duplo</a>
+  <a href="#defenses"><span>15</span>Defesas contra partição</a>
+  <a href="#simulator"><span>16</span>O simulador</a>
+  <a href="#future"><span>17</span>Próximos passos</a>
 </nav>
 <main>
 
@@ -579,26 +584,28 @@ func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/mempool.go + internal/node/node.go</span></div><pre data-go>// Update é chamado quando a ponta muda: remove o que foi minerado
-// ou ficou inválido, e devolve à mempool as tx de blocos
-// desconectados numa reorg.
-func (m *Mempool) Update(res *ProcessResult) {
-	for _, b := range res.Disconnected {
-		cands = append(cands, b.Txs[1:]...) // sem a coinbase
+      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Update</span></div><pre data-go>// Uma tx pode gastar saídas de OUTRA tx da mempool (cadeia não
+// confirmada): o "view" é UTXO da cadeia + saídas da mempool.
+lookup := func(op OutPoint) (UtxoEntry, bool) {
+	if parent := m.txs[op.TxID]; parent != nil {
+		return UtxoEntry{Out: parent.Tx.Outputs[op.Index]}, true
 	}
-	cands = append(cands, oldMempool...)
-	m.reset()
-	for _, tx := range cands {
-		m.addLocked(tx) // revalida contra o UTXO novo; inválidas caem
-	}
+	return m.chain.LookupUtxo(op)
 }
 
-// no nó: reanuncia, pois a outra partição pode nunca tê-las visto
-for _, db := range res.Disconnected {
-	for _, tx := range db.Txs[1:] {
-		if n.Mempool.Has(tx.ID()) { n.P2P.AnnounceTx(tx.ID(), nil) }
+// Update, numa reorg: devolve as tx dos blocos desfeitos (do mais
+// antigo para o mais novo: pais antes das filhas) e revalida tudo.
+for i := len(res.Disconnected) - 1; i >= 0; i-- {
+	cands = append(cands, res.Disconnected[i].Txs[1:]...)
+}
+cands = append(cands, mempoolAntiga...)
+for progress := true; progress; { // várias passadas: filhas
+	progress = false              // entram assim que o pai entra
+	for _, c := range pending {
+		if m.addLocked(c.tx) == nil { progress = true }
 	}
-}</pre></div>
+}
+// o que sobrou gastava saídas que não existem no novo ramo: cai</pre></div>
     </div>
   </div>
   <div class="tp">
@@ -742,7 +749,7 @@ for i := range tx.Inputs {
     <tr><td>Sincronização</td><td><span class="pill m">parcial</span> blocks-first (getblocks/inv/getdata), como em 2009</td><td>headers-first, download paralelo de vários peers, compact blocks (BIP152)</td></tr>
     <tr><td>Proteção contra DoS</td><td><span class="pill m">básica</span> limites de tamanho, timeouts</td><td>pontuação de mau comportamento, banimento, limites de órfãos/mempool por peer, eviction</td></tr>
     <tr><td>Armazenamento</td><td><span class="pill m">simples</span> JSONL append-only + UTXO em memória</td><td>blk*.dat + rev*.dat (undo) + LevelDB para o UTXO (chainstate), pruning</td></tr>
-    <tr><td>Mempool</td><td><span class="pill m">simples</span> sem cadeias não confirmadas</td><td>CPFP, RBF, pacotes, estimativa de taxa, limites de ancestrais</td></tr>
+    <tr><td>Mempool</td><td><span class="pill y">sim</span> cadeias não confirmadas, pool de órfãs, ordem pai→filha no bloco</td><td>+ RBF, pacotes, estimativa de taxa, limites de ancestrais/descendentes por tamanho</td></tr>
     <tr><td>Formato de fio</td><td>JSON por linha (legível!)</td><td>binário com magic bytes, checksum, v2 criptografado (BIP324)</td></tr>
   </table>
   <h3>Custos assintóticos</h3>
@@ -767,24 +774,243 @@ for i := range tx.Inputs {
 <!-- ================================================================ -->
 <section id="run">
   <h2><span class="n">11 · na prática</span>Rodando o split-brain na sua máquina</h2>
-  <div class="term"><span class="p">$</span> docker compose up -d --build        <span class="c"># ilha A (n1,n2,miner-a) e ilha B (n3,n4,miner-b), isoladas</span>
-<span class="p">$</span> ./scripts/status.sh                 <span class="c"># mesma altura, pontas DIFERENTES</span>
- n1  altura=  58  ponta=0000003af1c2  peers=1 ...
- n3  altura=  61  ponta=000000915b0e  peers=1 ...
-<span class="p">$</span> open http://localhost:18081         <span class="c"># explorador ao vivo</span>
-<span class="p">$</span> ./scripts/merge.sh                  <span class="c"># liga n2 à rede B</span>
-  t=2s pontas distintas: 2
-  t=4s pontas distintas: 1             <span class="c"># reorg! todos na cadeia com mais trabalho</span>
-<span class="p">$</span> docker compose logs n1 | grep REORG
-[n1] [reorg] REORG! 23 bloco(s) desconectado(s), 25 conectado(s) ...
-<span class="p">$</span> docker compose --profile late up -d n5   <span class="c"># nó novo: descobre pelo seed e baixa tudo</span>
-<span class="p">$</span> docker compose run --rm wallet new zoe
-<span class="p">$</span> docker compose run --rm wallet send -from alice -to zoe -amount 12.5</div>
+  <div class="term"><span class="p">$</span> ./scripts/experiment.sh            <span class="c"># 25 nós em 3 ilhas; roteiro completo</span>
+== fase 1: três ilhas isoladas por 90s ==
+25 nós online · 92 conexões · 3 partição(ões) · 3 ponta(s)
+== fase 2: A e B se juntam ==
+  ✔ ilhas a, b unidas (mesma partição e mesma ponta) em 2s
+== fase 3: a ilha C se junta ao pool maior ==
+  REORG! 8 bloco(s) desconectado(s) ... 61 voltaram à mempool, 0 saíram
+== fase 4: um nó novo sobe do gênesis ==
+  ✔ nó late sincronizado com a cadeia de mais trabalho em 1s
+26 nós online · 109 conexões · 1 partição(ões) · 1 ponta(s)
+<span class="p">$</span> open http://localhost:18080           <span class="c"># topologia ao vivo (SSE)</span>
+<span class="p">$</span> open http://localhost:18080/explorer/  <span class="c"># blocos, forks, mempool</span>
+<span class="p">$</span> open http://localhost:18090           <span class="c"># carteira gráfica</span></div>
+</section>
+
+
+<!-- ================================================================ -->
+<section id="fees">
+  <h2><span class="n">12 · mercado de taxas</span>Espaço no bloco é escasso: quem paga mais fura a fila</h2>
+  <div class="paper">"The incentive can also be funded with transaction fees. [...] Once a predetermined number of coins have entered circulation, the incentive can transition entirely to transaction fees."<cite>§6 Incentive</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Cada bloco tem um limite. Quando chegam mais transações do que cabem, a mempool vira uma <b>fila</b> e o minerador, que quer maximizar o que ganha por espaço, escolhe pela <b>taxa por byte</b>. É um leilão contínuo: quem tem pressa paga mais.</p>
+      <p>Uma restrição: a filha nunca pode vir antes do pai no bloco. Se uma filha paga muito, o pai barato é "puxado" para frente junto. Essa é a ideia do <b>CPFP</b> (<i>child pays for parent</i>).</p>
+      <p>O limite de 50 tx por bloco aqui é <b>política do minerador</b> (<code>-max-txs</code>, como o <code>blockmaxweight</code> do Bitcoin Core), e não regra de consenso: o consenso aceita até 1.000.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Entries</span></div><pre data-go>// maior taxa por byte primeiro...
+sort.Slice(byRate, func(i, j int) bool {
+	return byRate[i].Fee*int64(byRate[j].Size) > byRate[j].Fee*int64(byRate[i].Size)
+})
+// ...mas SEMPRE com os pais antes das filhas
+var visit func(e *MempoolEntry)
+visit = func(e *MempoolEntry) {
+	if emitted[e.ID] { return }
+	emitted[e.ID] = true
+	for _, in := range e.Tx.Inputs {
+		if p := m.txs[in.Prev.TxID]; p != nil { visit(p) }
+	}
+	out = append(out, e)
+}</pre></div>
+      <div class="code" style="margin-top:10px"><div class="file"><span>cmd/miner/main.go</span><span>assemble</span></div><pre data-go>limit := t.MaxTxs - 1            // consenso
+if m.maxTxs > 0 && m.maxTxs < limit {
+	limit = m.maxTxs             // política do minerador
+}
+for _, tt := range t.Txs {       // já vem ordenado por taxa/byte
+	if len(txs) >= limit { break } // o resto espera na fila
+	txs = append(txs, tt.Tx)
+	fees += tt.Fee
+}</pre></div>
+    </div>
+  </div>
+  <h3>Resultado medido no laboratório</h3>
+  <p>A ilha recebeu 20 tx/s contra uma capacidade de ~5 tx/s (50 tx a cada ~10 s), com 20% das transações pagando 50× mais:</p>
+  <table>
+    <tr><th>nível</th><th>sat/byte</th><th>confirmadas</th><th>espera em blocos (mediana / p90 / máx.)</th><th>espera em segundos (mediana / p90)</th></tr>
+    <tr><td><b>alta</b></td><td>1.953</td><td>555 de 555</td><td><b>2 / 3 / 4</b></td><td><b>5 s / 17 s</b></td></tr>
+    <tr><td>baixa</td><td>39</td><td>1.310 de 2.217*</td><td>10 / 20 / 36</td><td>60 s / 183 s</td></tr>
+  </table>
+  <p class="muted" style="font-size:13px">* As 906 restantes eram o fim da fila e se perderam quando todos os nós foram reiniciados: a mempool vive só na memória. O Bitcoin Core salva a mempool em disco (<code>mempool.dat</code>) e as carteiras retransmitem o que não confirmou. Veja <code>scripts/feemarket.py</code> e o roteiro <code>mercado-de-taxas</code> do simulador.</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="bridges">
+  <h2><span class="n">13 · resiliência</span>Pontes, vértices de corte e grupos de rede</h2>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Quando duas regiões se ligam por <b>um único nó</b>, ele é um <b>vértice de corte</b>: se cair, a rede se parte. No laboratório, derrubar as duas pontes produziu 3 partições em 15 s.</p>
+      <p>Existem duas camadas de defesa:</p>
+      <ul>
+        <li><b>Física:</b> várias rotas independentes. Nenhum algoritmo P2P cria um caminho que não existe. Aqui, o merge cria K pontes.</li>
+        <li><b>Lógica:</b> mesmo com rotas, um nó pode concentrar todas as conexões de saída num só "bairro". O Bitcoin Core limita as conexões de saída por <b>grupo de rede</b> (<code>/16</code> do IPv4). Aqui, a primeira passada prioriza grupos ainda sem conexão, e uma conexão extra de diversidade desliga uma do grupo mais representado.</li>
+      </ul>
+      <p>Resultado: com 2–3 pontes por par, derrubar uma ponte de cada par não partiu a rede. Os nós órfãos migraram para as pontes restantes (o <code>c-1</code> foi de 12 para 15 conexões em 20 s).</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maintainConnections</span></div><pre data-go>// NetGroup: como o Bitcoin Core, /16 para IPv4
+func NetGroup(addr string) string {
+	v4 := net.ParseIP(host).To4()
+	return fmt.Sprintf("%d.%d", v4[0], v4[1])
+}
+
+// 1ª passada: grupos onde ainda não temos ninguém (diversidade)
+// 2ª passada: completa as vagas com quem sobrar
+for pass := 0; pass < 2; pass++ {
+	for _, addr := range cands {
+		if pass == 0 && outByGroup[NetGroup(addr)] > 0 { continue }
+		if out >= s.cfg.MaxOutbound {
+			// vagas cheias e tudo num grupo só: uma conexão EXTRA
+			// para um grupo novo; se der certo, rebalance() desliga
+			// uma saída do grupo mais representado
+			go s.dialExtra(addr)
+		}
+		go s.dial(addr)
+	}
+}</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="doublespend">
+  <h2><span class="n">14 · partições</span>Gasto duplo: confirmações só valem do lado que vai vencer</h2>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Durante uma partição, cada lado tem uma história válida. Um pagador pode gastar a <b>mesma moeda</b> em cada lado, e cada recebedor vê N confirmações. Na reconciliação, a regra do maior trabalho escolhe <b>uma</b> história, e a outra transação <b>deixa de existir</b>.</p>
+      <p>Isso não contradiz o §11, que tem uma premissa: a sua transação está na cadeia que a <b>maioria</b> estende. Numa partição com 1/3 do hashrate, 6 confirmações valem ~2, e se o outro lado for mais pesado, a reversão é <b>certa</b>.</p>
+      <p>É o <b>teorema CAP</b>: durante uma partição, um sistema escolhe disponibilidade ou consistência. O Bitcoin escolhe <b>disponibilidade com consistência eventual</b>. Um PoS com finalidade (2/3 do stake) escolhe consistência: sem 2/3, nada finaliza.</p>
+      <p>Já aconteceu de verdade: em <b>março de 2013</b> (BIP50), um bug dividiu a rede por ~6 h entre as versões 0.7 e 0.8, e houve um gasto duplo de ~US$ 10 mil.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <p style="margin-top:0">No laboratório, com C isolada, a mesma moeda (<code>119900c2350e:1</code>) foi gasta duas vezes:</p>
+      <table>
+        <tr><th></th><th>antes do merge</th><th>depois</th></tr>
+        <tr><td>30 → <b>alice</b> (lado A+B)</td><td>confirmada, <b>15 conf.</b></td><td><b style="color:var(--bad)">não existe mais</b></td></tr>
+        <tr><td>30 → <b>bob</b> (lado C, mais trabalho)</td><td>confirmada, 15 conf.</td><td>confirmada, 18 conf.</td></tr>
+      </table>
+      <div class="code" style="margin-top:10px"><div class="file"><span>internal/core/mempool.go</span><span>Update após a reorg</span></div><pre data-go>// tx de blocos desfeitos voltam como candidatas...
+for i := len(res.Disconnected) - 1; i >= 0; i-- {
+	cands = append(cands, res.Disconnected[i].Txs[1:]...)
+}
+// ...e são revalidadas contra o UTXO do ramo vencedor.
+// A de alice gasta uma moeda que, neste ramo, já foi
+// gasta pela de bob: falha e é descartada.
+m.addLocked(c.tx, c.added)</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>animação · gasto duplo numa partição</h4>
+    <svg id="dssvg" viewBox="0 0 900 340" width="100%"></svg>
+    <div class="caption" id="dscap"></div>
+    <div class="ctrl"><button class="primary" data-play="ds">▶ reproduzir</button><button data-step="ds">passo →</button><button data-reset="ds">↺</button><div class="stepdots" id="dsdots"></div></div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="defenses">
+  <h2><span class="n">15 · defesas</span>Como conviver com partições: detectar, avisar, não reutilizar</h2>
+  <p class="lead">Não dá para ter split "sem perceber" e com segurança ao mesmo tempo (é o CAP). Dá para <b>tornar a partição improvável</b>, <b>detectá-la</b> e <b>degradar com segurança</b>. Cada defesa protege alguém diferente:</p>
+  <table>
+    <tr><th>defesa</th><th>protege</th><th>limite</th></tr>
+    <tr><td>várias pontes + grupos de rede</td><td>a rede</td><td>só funciona se existir rota física</td></tr>
+    <tr><td>detector de partição (blocos lentos, queda de peers)</td><td><b>quem recebe</b></td><td>precisa de alguns minutos de evidência</td></tr>
+    <tr><td>canal secundário (beacon)</td><td><b>quem recebe</b></td><td>depende de um canal independente; o conteúdo é verificado, mas só serve para avisar</td></tr>
+    <tr><td>memória de gastos na carteira</td><td>o <b>pagador honesto</b></td><td>não protege contra pagador malicioso, que usa outra carteira</td></tr>
+  </table>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria · detector</span>
+      <p>Uma partição com 1/3 do hashrate produz ~1/3 dos blocos. O nó conta os blocos dos últimos 5 minutos e calcula, por Poisson, a chance de ver tão poucos com o hashrate normal. Abaixo de 0,1%, ele alerta, e a carteira passa a exigir <b>3× as confirmações</b>. Versões antigas do Bitcoin Core faziam algo parecido (<i>PartitionCheck</i>).</p>
+      <p>No laboratório: o lado isolado alertou "só 5 blocos em 5 min (esperado ~30; chance 2,3×10⁻⁸)", e o lado maior, corretamente, não alertou.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/node/partition.go</span></div><pre data-go>expected := float64(partitionWindow) / float64(spacing) // ~30
+got := n.blocksInWindow(now)
+p := poissonCDF(got, expected) // P(X <= got) com hashrate normal
+set("blocos-lentos", p < partitionPValue, /* mensagem */)
+
+// perda brusca de peers: metade das conexões sumiu em 2 min
+drop := maxPeers >= 4 && float64(peers) <= float64(maxPeers)*0.5</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria · canal secundário</span>
+      <p>Basta um fio fino entre as regiões para saber que você está atrás: <b>cabeçalhos têm 84 bytes</b>. Cada nó publica num canal de "conhecimento comum" um resumo de ~1,5 KB: altura, trabalho, o cabeçalho da ponta e o <b>block locator</b> (O(log n) hashes). Com isso, um nó da partição menor descobre que existe uma cadeia mais pesada, <b>desde quando</b> diverge e <b>por quê</b> não a recebe pelo P2P (o AddrBook conhece endereços de outros grupos, mas as conexões falham).</p>
+      <p>No mundo real isso existe como cabeçalhos por satélite (Blockstream Satellite), DNS e rádio. O canal não é confiável: o nó <b>verifica o PoW</b> do cabeçalho anunciado, então mentir exige minerar de verdade, e usa o canal só para <b>avisar</b>, nunca para escolher cadeia.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/node/beacon.go</span></div><pre data-go>type BeaconSummary struct {
+	Height    int64
+	Work      string
+	TipHeader core.BlockHeader // 84 bytes: prova de trabalho
+	Locator   []core.Hash      // acha o ponto de divergência
+}
+
+// anúncio mais pesado, que não conhecemos e com PoW válido?
+if w.Cmp(tip.Work) > 0 && !n.Chain.HasBlock(s.TipHeader.Hash()) &&
+	verifyHeader(s, params) == nil {
+	for _, h := range best.Locator { // 1º hash que está na NOSSA cadeia
+		if active, height := n.Chain.IsActiveBlock(h); active {
+			fork = height
+			break
+		}
+	}
+	// "seus últimos tip-fork blocos serão revertidos; motivo: sem rota TCP"
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria · memória de gastos</span>
+      <p>A carteira grava em disco cada moeda que <b>ela</b> gastou e se recusa a gastá-la de novo, mesmo que o nó diga que está livre (ele pode estar numa partição que não viu o envio).</p>
+      <p>Um bug real ensinou a regra: no começo eu liberava a reserva quando a moeda "sumia do UTXO set". Só que "gasta de fato" só vale <b>naquela</b> partição: a carteira do lado A apagou a reserva, e a do lado C gastou de novo. Agora a reserva só sai por <b>abandono explícito</b> ou depois de 30 dias.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>cmd/walletd/main.go</span><span>send</span></div><pre data-go>for _, u := range info.Utxos {
+	if u.SpentInMempool { continue }
+	if res, ok := reserved[outpointKey(u.OutPoint)]; ok {
+		// o nó diz "livre", mas ESTA carteira já gastou:
+		// nunca reutilizar (evita gasto duplo acidental)
+		continue
+	}
+	if u.Mature && u.Confirmations >= need {
+		usable = append(usable, u.AddressUtxo)
+	}
+}</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="simulator">
+  <h2><span class="n">16 · o simulador</span>Tudo isso, executando de verdade, passo a passo</h2>
+  <p><code>go run ./cmd/sim</code> abre um painel em <code>http://localhost:18070</code> com <b>roteiros narrados</b> (no automático ou um passo por vez) e <b>ações avulsas</b> que comandam o Docker de verdade: separar e unir ilhas, adicionar e derrubar nós, gerar transações, pausar e reforçar mineradores, nó do gênesis e gasto duplo. A topologia ao vivo fica ao lado.</p>
+  <div class="term"><span class="p">$</span> go run ./cmd/sim -list
+tres-ilhas         Três ilhas: descoberta, split-brain e reconciliação
+split-e-reorg      Split total; a ilha menor vira a principal (com hashrate, não com transações)
+pontes             Pontes: ponto único de falha vs. várias rotas
+gasto-duplo        Gasto duplo durante uma partição
+mercado-de-taxas   Mercado de taxas: fila e leilão por espaço no bloco
+<span class="p">$</span> go run ./cmd/sim                      <span class="c"># painel: http://localhost:18070</span>
+<span class="p">$</span> go run ./cmd/sim -run pontes          <span class="c"># no terminal, ENTER a cada passo</span></div>
 </section>
 
 <!-- ================================================================ -->
 <section id="future">
-  <h2><span class="n">12 · futuro</span>Para onde dá para levar isso</h2>
+  <h2><span class="n">17 · futuro</span>Para onde dá para levar isso</h2>
   <p>O detalhamento está em <code>docs/FUTURO.md</code>. Resumo:</p>
   <table>
     <tr><th>evolução</th><th>o que muda no núcleo</th><th>impacto no uso</th></tr>
@@ -1207,6 +1433,31 @@ scenes.split = new Scene('split', [
       label(s, 'mp', 200, YA - 12, '↺ tx de A3..A5 → mempool', '#d29922', 12); } },
   { text: 'n2 anuncia a nova ponta para n1, que faz a mesma reorg. Agora <b>todos os nós concordam</b>: há uma única cadeia, a de maior trabalho. Os mineradores da ilha A passam a minerar em cima de B7. A rede convergiu, sem coordenação central.',
     draw: s => { islands(s, true, CB, CB); trunk(s); branch(s, 'a', 3, YA, CA, true, 'A'); branch(s, 'b', 6, YB, CB, false, 'B'); workLbl(s, 'stale', 'trabalho: 9 ✔'); s.packet('nt', 320, 80, 110, 80, '#d2a8ff', 'inv B8'); } },
+], { delay: 3200 });
+
+
+// ---------------- cena: gasto duplo ----------------
+function dsBase(s, merged) {
+  s.el('isA', 'rect', { x: 20, y: 14, width: 400, height: 90, rx: 14, fill: '#58a6ff10', stroke: '#58a6ff', 'stroke-dasharray': merged ? '' : '6 4' });
+  s.el('isC', 'rect', { x: 480, y: 14, width: 400, height: 90, rx: 14, fill: '#3fb95010', stroke: '#3fb950', 'stroke-dasharray': merged ? '' : '6 4' });
+  label(s, 'isAl', 40, 34, 'lado A + B (mais hashrate)', '#58a6ff', 12, 'start'); label(s, 'isCl', 500, 34, 'lado C', '#3fb950', 12, 'start');
+  if (!merged) s.el('cut', 'text', { x: 450, y: 66, 'text-anchor': 'middle', 'font-size': 22, fill: '#f85149' }, '✂');
+  box(s, 'coin', 380, 250, 140, 56, '#3a2a12', '#f7931a', 'moeda X', 'do tronco comum');
+}
+scenes.ds = new Scene('ds', [
+  { text: 'O pagador tem a <b>moeda X</b>, confirmada no tronco comum: os dois lados da rede a conhecem.', draw: s => { dsBase(s, true); } },
+  { text: 'A rede se parte. Os dois lados continuam vendo X como <b>não gasta</b>.', draw: s => { dsBase(s, false); } },
+  { text: 'O pagador gasta X <b>duas vezes</b>: para alice no lado A+B e para bob no lado C. Cada lado só vê uma das transações, e para cada um ela é perfeitamente válida.',
+    draw: s => { dsBase(s, false); box(s, 'ta', 120, 140, 200, 50, '#1d2633', '#58a6ff', 'X → alice'); box(s, 'tc', 580, 140, 200, 50, '#1d2633', '#3fb950', 'X → bob');
+      line(s, 'la', 420, 250, 260, 190, '#f7931a'); line(s, 'lc', 480, 250, 640, 190, '#f7931a'); } },
+  { text: 'Os dois lados mineram: alice vê <b>6, 10, 15 confirmações</b>; bob também. Ninguém sabe do outro. (Com o detector, o lado com menos blocos já mostraria ⚠.)',
+    draw: s => { scenes.ds.steps[2].draw(s); for (let i = 0; i < 4; i++) { blk(s, 'ba' + i, 40 + i * 70, 60, '#58a6ff', '+' + (i + 1)); blk(s, 'bc' + i, 500 + i * 70, 60, '#3fb950', '+' + (i + 1)); } } },
+  { text: 'A rede se reconecta. A regra do maior trabalho escolhe <b>uma</b> história. Aqui, o lado A+B tinha mais hashrate e mais trabalho.',
+    draw: s => { dsBase(s, true); box(s, 'ta', 120, 140, 200, 50, '#12361c', '#3fb950', 'X → alice ✔'); box(s, 'tc', 580, 140, 200, 50, '#2a1214', '#f85149', 'X → bob ✖');
+      for (let i = 0; i < 4; i++) { blk(s, 'ba' + i, 40 + i * 70, 60, '#58a6ff', '+' + (i + 1)); blk(s, 'bc' + i, 500 + i * 70, 60, '#3fb950', '+' + (i + 1), { stale: true }); }
+      line(s, 'la', 420, 250, 260, 190, '#3fb950'); line(s, 'lc', 480, 250, 640, 190, '#f85149', '6 4'); } },
+  { text: 'Os nós de C desfazem seus blocos. A tx de bob volta como candidata, mas X já está gasta na cadeia vencedora: ela é <b>descartada</b>. Bob perdeu, com qualquer número de confirmações.',
+    draw: s => { scenes.ds.steps[4].draw(s); label(s, 'lost', 680, 215, 'bob perdeu', '#f85149', 14); } },
 ], { delay: 3200 });
 
 // ======================================================================

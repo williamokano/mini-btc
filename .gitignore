@@ -2,3 +2,12 @@ bin/
 *.test
 *.out
 tasks/
+# binários compilados na raiz (go build ./cmd/x)
+/node
+/miner
+/wallet
+/walletd
+/txgen
+/monitor
+/beacon
+/sim

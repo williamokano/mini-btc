@@ -161,7 +161,14 @@ func BuildTx(w *Wallet, utxos []core.AddressUtxo, to string, amount, fee int64) 
 		return nil, err
 	}
 	pub, _ := hex.DecodeString(w.PubKey)
-	sort.Slice(utxos, func(i, j int) bool { return utxos[i].Value > utxos[j].Value })
+	// Maiores primeiro; empate decidido pelo outpoint (determinístico: duas
+	// carteiras com a mesma visão escolhem as mesmas moedas).
+	sort.Slice(utxos, func(i, j int) bool {
+		if utxos[i].Value != utxos[j].Value {
+			return utxos[i].Value > utxos[j].Value
+		}
+		return utxos[i].OutPoint.String() < utxos[j].OutPoint.String()
+	})
 
 	tx := &core.Tx{Version: 1}
 	need := amount + fee
@@ -208,4 +215,52 @@ func ParseCoins(s string) (int64, error) {
 		return 0, fmt.Errorf("valor inválido %q", s)
 	}
 	return w*core.Coin + f, nil
+}
+
+// BuildCustomTx gasta exatamente as UTXOs dadas e cria exatamente as saídas
+// dadas (o que sobrar vira taxa). Útil para geradores de carga e testes.
+func BuildCustomTx(w *Wallet, inputs []core.AddressUtxo, outputs []core.TxOut) (*core.Tx, error) {
+	priv, err := w.PrivateKey()
+	if err != nil {
+		return nil, err
+	}
+	pub, _ := hex.DecodeString(w.PubKey)
+	tx := &core.Tx{Version: 1, Outputs: outputs}
+	for _, u := range inputs {
+		tx.Inputs = append(tx.Inputs, core.TxIn{Prev: u.OutPoint, PubKey: pub})
+	}
+	sh := tx.SigHash()
+	for i := range tx.Inputs {
+		tx.Inputs[i].Sig = ed25519.Sign(priv, sh[:])
+	}
+	return tx, nil
+}
+
+// Import cria uma carteira a partir de uma seed existente (hex, 32 bytes).
+func (s Store) Import(name, seedHex string) (*Wallet, error) {
+	if !nameRe.MatchString(name) {
+		return nil, errors.New("nome inválido (use letras, números, _ ou -)")
+	}
+	if _, err := os.Stat(s.path(name)); err == nil {
+		return nil, fmt.Errorf("carteira %q já existe", name)
+	}
+	seed, err := hex.DecodeString(strings.TrimSpace(seedHex))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return nil, errors.New("seed inválida: esperado 64 caracteres hex")
+	}
+	w := fromSeed(name, seed)
+	return w, s.save(w)
+}
+
+// Remove arquiva a carteira em <dir>/.removidas (nunca apaga a chave de vez).
+func (s Store) Remove(name string) error {
+	if !nameRe.MatchString(name) {
+		return errors.New("nome inválido")
+	}
+	trash := filepath.Join(s.Dir, ".removidas")
+	if err := os.MkdirAll(trash, 0o700); err != nil {
+		return err
+	}
+	dst := filepath.Join(trash, fmt.Sprintf("%s-%d.json", name, time.Now().Unix()))
+	return os.Rename(s.path(name), dst)
 }

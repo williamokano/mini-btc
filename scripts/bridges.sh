@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Lista os nós-ponte (ligados a mais de uma rede de ilha).
+cd "$(dirname "$0")/.."
+for c in $(docker compose ps -q a b c late 2>/dev/null); do
+  nets=$(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$c" | sed 's/minibtc_//g')
+  [ "$(echo $nets | wc -w)" -gt 1 ] && echo "$(docker inspect -f '{{.Name}}' "$c" | sed 's#^/minibtc-##'): $nets"
+done
+exit 0

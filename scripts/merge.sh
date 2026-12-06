@@ -1,26 +1,22 @@
 #!/usr/bin/env bash
-# Resolve o split-brain: conecta o nó n2 (ilha A) também à rede net_b.
-# Ninguém é configurado manualmente: n2 reconsulta o DNS seed periodicamente,
-# encontra n3/n4, faz handshake, percebe que eles têm mais trabalho acumulado,
-# baixa o ramo deles e reorganiza. Depois o restante se espalha por gossip.
+# Une a ilha X à rede da ilha Y criando K pontes: K nós de X (sorteados) passam
+# a estar também na rede de Y (com o alias "seed" de lá). Com várias pontes,
+# a queda de um nó não parte a rede de novo. O resto acontece sozinho: os nós
+# de Y reconsultam o DNS seed, acham as pontes, comparam trabalho e reorganizam.
+#   uso: ./scripts/merge.sh a b [K=2]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-status() { ./scripts/status.sh; }
-
-echo "== antes do merge =="
-status
-echo
-echo "== conectando n2 à net_b (alias seed) =="
-docker network connect --alias seed minibtc_net_b "$(docker compose ps -q n2)"
-for i in $(seq 1 30); do
-  sleep 2
-  tips=$(for p in 18081 18082 18083 18084; do curl -s --max-time 1 "http://localhost:$p/api/status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tip"])'; done | sort -u | wc -l)
-  echo "  t=$((i*2))s pontas distintas: $tips"
-  if [ "$tips" = 1 ]; then break; fi
+from=${1:?uso: merge.sh <ilha-origem> <ilha-destino> [pontes]}; to=${2:?}; k=${3:-${BRIDGES:-2}}
+already=0
+for c in $(docker compose ps -q "$from"); do
+  docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$c" | grep -q "minibtc_net_$to" && already=$((already + 1))
 done
-echo
-echo "== depois do merge =="
-status
-echo
-echo "Veja o evento REORG nos logs:  docker compose logs n1 n2 | grep -i reorg"
+for c in $(docker compose ps -q "$from" | shuf); do
+  [ "$already" -ge "$k" ] && break
+  if ! docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$c" | grep -q "minibtc_net_$to"; then
+    docker network connect --alias seed "minibtc_net_$to" "$c"
+    echo "== ponte: $(docker inspect -f '{{.Name}}' "$c" | sed 's#^/minibtc-##') agora também em net_$to =="
+    already=$((already + 1))
+  fi
+done
+python3 scripts/snap.py wait-merged "$from" "$to" 120

@@ -20,6 +20,7 @@ type Config struct {
 	HTTPListen string
 	DNSSeeds   []string
 	Peers      []string
+	Beacon     string // URL do canal secundário (opcional)
 	Params     *core.Params
 	Logf       func(format string, args ...any)
 }
@@ -45,6 +46,8 @@ type Node struct {
 
 	labelMu sync.Mutex
 	labels  map[string]string // endereço -> nome (cosmético, local)
+
+	partition partitionDetector
 }
 
 func New(cfg Config) (*Node, error) {
@@ -87,6 +90,14 @@ func (n *Node) Start() error {
 	if err := n.P2P.Start(); err != nil {
 		return err
 	}
+	if n.cfg.Beacon != "" {
+		go n.beaconLoop(n.cfg.Beacon)
+	}
+	go func() { // avalia os sinais de partição periodicamente (gera eventos)
+		for range time.Tick(10 * time.Second) {
+			n.Warnings()
+		}
+	}()
 	n.event("node", "nó %s iniciado; p2p em %s; gênesis %s", n.cfg.Name, n.P2P.Addr(), n.Chain.GenesisHash().Short())
 	return nil
 }
@@ -148,18 +159,23 @@ func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, 
 	if res.TipChanged {
 		n.Mempool.Update(res)
 		// Tx de blocos desfeitos que voltaram à mempool precisam ser
-		// reanunciadas: a outra partição pode nunca tê-las visto.
-		for _, db := range res.Disconnected {
-			for _, tx := range db.Txs[1:] {
+		// reanunciadas (a outra partição pode nunca tê-las visto). Do bloco
+		// mais antigo para o mais novo: pais são anunciados antes das filhas.
+		returned, dropped := 0, 0
+		for i := len(res.Disconnected) - 1; i >= 0; i-- {
+			for _, tx := range res.Disconnected[i].Txs[1:] {
 				if id := tx.ID(); n.Mempool.Has(id) {
+					returned++
 					n.P2P.AnnounceTx(id, nil)
+				} else {
+					dropped++
 				}
 			}
 		}
 		tip := n.Chain.Tip()
 		if len(res.Disconnected) > 0 {
-			n.event("reorg", "REORG! %d bloco(s) desconectado(s), %d conectado(s): o ramo de %s tem mais trabalho. Nova ponta %s (altura %d)",
-				len(res.Disconnected), len(res.Connected), source, tip.Hash.Short(), tip.Height)
+			n.event("reorg", "REORG! %d bloco(s) desconectado(s), %d conectado(s): o ramo de %s tem mais trabalho. Nova ponta %s (altura %d). Tx dos blocos desfeitos: %d voltaram à mempool, %d saíram (já confirmadas no novo ramo ou inválidas nele)",
+				len(res.Disconnected), len(res.Connected), source, tip.Hash.Short(), tip.Height, returned, dropped)
 		} else if len(res.Connected) == 1 || tip.Height%25 == 0 {
 			n.event("block", "nova ponta %s altura %d (de %s, %d tx)", tip.Hash.Short(), tip.Height, source, len(b.Txs))
 		}
@@ -171,13 +187,21 @@ func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, 
 	return res, nil
 }
 
+// AcceptTx coloca a tx na mempool. Se ela "destravar" órfãs (filhas que
+// chegaram antes dela), essas também são aceitas e anunciadas.
 func (n *Node) AcceptTx(tx *core.Tx, source string) (core.Hash, error) {
-	id, err := n.Mempool.Add(tx)
-	if err == nil {
-		n.event("tx", "tx %s aceita na mempool (de %s)", id.Short(), source)
+	accepted, err := n.Mempool.Add(tx)
+	if err != nil {
+		return tx.ID(), err
 	}
-	return id, err
+	for _, id := range accepted[1:] {
+		n.P2P.AnnounceTx(id, nil)
+	}
+	return accepted[0], nil
 }
+
+// MissingParents: pais desconhecidos de uma tx órfã (a rede os pede ao peer).
+func (n *Node) MissingParents(tx *core.Tx) []core.Hash { return n.Mempool.MissingParents(tx) }
 
 // SubmitBlock é usado pelo minerador local (equivalente ao submitblock).
 func (n *Node) SubmitBlock(b *core.Block) (*core.ProcessResult, error) {

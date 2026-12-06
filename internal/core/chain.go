@@ -63,6 +63,7 @@ type Chain struct {
 	active        []*blockNode
 	utxo          UtxoSet
 	undo          map[Hash]*blockUndo
+	txIndex       map[Hash]txLoc // txid -> onde está, só na cadeia ativa ("txindex")
 	orphans       map[Hash]*orphan
 	orphansByPrev map[Hash][]Hash
 	store         *Store
@@ -76,6 +77,7 @@ func NewChain(p *Params) *Chain {
 		index:         map[Hash]*blockNode{},
 		utxo:          UtxoSet{},
 		undo:          map[Hash]*blockUndo{},
+		txIndex:       map[Hash]txLoc{},
 		orphans:       map[Hash]*orphan{},
 		orphansByPrev: map[Hash][]Hash{},
 		Now:           time.Now,
@@ -89,6 +91,7 @@ func NewChain(p *Params) *Chain {
 	c.index[n.hash] = n
 	c.active = []*blockNode{n}
 	c.undo[n.hash] = undo
+	c.indexBlock(n, true)
 	c.genesis = n
 	return c
 }
@@ -272,6 +275,7 @@ func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
 	for c.tip() != fork {
 		t := c.tip()
 		disconnectBlock(c.utxo, c.undo[t.hash])
+		c.indexBlock(t, false)
 		delete(c.undo, t.hash)
 		c.active = c.active[:len(c.active)-1]
 		detached = append(detached, t)
@@ -282,17 +286,20 @@ func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
 			c.markInvalid(n)
 			for j := i - 1; j >= 0; j-- { // desfaz o que conectamos
 				disconnectBlock(c.utxo, c.undo[attach[j].hash])
+				c.indexBlock(attach[j], false)
 				delete(c.undo, attach[j].hash)
 				c.active = c.active[:len(c.active)-1]
 			}
 			for j := len(detached) - 1; j >= 0; j-- { // restaura o ramo antigo
 				u, _ := connectBlock(c.utxo, detached[j].block, detached[j].height, c.p)
 				c.undo[detached[j].hash] = u
+				c.indexBlock(detached[j], true)
 				c.active = append(c.active, detached[j])
 			}
 			return fmt.Errorf("bloco %s inválido: %w", n.hash.Short(), err)
 		}
 		c.undo[n.hash] = undo
+		c.indexBlock(n, true)
 		c.active = append(c.active, n)
 	}
 	for _, d := range detached {
@@ -503,26 +510,29 @@ func (c *Chain) NextBlock() NextBlockInfo {
 	return NextBlockInfo{PrevHash: t.hash, Height: t.height + 1, Bits: c.nextBits(t), MinTime: c.medianTimePast(t) + 1}
 }
 
-// ValidateTx valida uma transação solta contra o UTXO da ponta (para a mempool).
-func (c *Chain) ValidateTx(tx *Tx) (int64, error) {
+// errMissingInputs sinaliza que alguma entrada não foi encontrada (nem na
+// cadeia, nem na mempool): pode ser gasto duplo OU uma tx cujo pai ainda não
+// chegou. A mempool usa isso para decidir se guarda a tx como órfã.
+var errMissingInputs = errors.New("entrada inexistente ou já gasta")
+
+// checkTxInputs valida uma transação solta contra um "view" de UTXOs
+// (cadeia + o que mais o chamador quiser, como saídas da mempool).
+func checkTxInputs(tx *Tx, lookup func(OutPoint) (UtxoEntry, bool), nextHeight int64, p *Params) (int64, error) {
 	if err := tx.CheckSanity(); err != nil {
 		return 0, err
 	}
 	if tx.IsCoinbase() {
 		return 0, errors.New("coinbase solta não é aceita")
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	nextHeight := c.tip().height + 1
 	sigHash := tx.SigHash()
 	var in, out int64
 	for i, input := range tx.Inputs {
-		e, ok := c.utxo[input.Prev]
+		e, ok := lookup(input.Prev)
 		if !ok {
-			return 0, fmt.Errorf("entrada %s inexistente ou já gasta", input.Prev)
+			return 0, fmt.Errorf("entrada %s: %w", input.Prev, errMissingInputs)
 		}
-		if e.Coinbase && nextHeight-e.Height < c.p.CoinbaseMaturity {
-			return 0, fmt.Errorf("coinbase imatura: faltam %d blocos", c.p.CoinbaseMaturity-(nextHeight-e.Height))
+		if e.Coinbase && nextHeight-e.Height < p.CoinbaseMaturity {
+			return 0, fmt.Errorf("coinbase imatura: faltam %d blocos", p.CoinbaseMaturity-(nextHeight-e.Height))
 		}
 		if err := tx.VerifyInput(i, e.Out, sigHash); err != nil {
 			return 0, err
@@ -536,6 +546,22 @@ func (c *Chain) ValidateTx(tx *Tx) (int64, error) {
 		return 0, fmt.Errorf("saídas (%d) maiores que entradas (%d)", out, in)
 	}
 	return in - out, nil
+}
+
+// ValidateTx valida uma transação solta só contra o UTXO da ponta.
+func (c *Chain) ValidateTx(tx *Tx) (int64, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	lookup := func(op OutPoint) (UtxoEntry, bool) { e, ok := c.utxo[op]; return e, ok }
+	return checkTxInputs(tx, lookup, c.tip().height+1, c.p)
+}
+
+// LookupUtxo consulta uma saída não gasta da cadeia ativa.
+func (c *Chain) LookupUtxo(op OutPoint) (UtxoEntry, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.utxo[op]
+	return e, ok
 }
 
 type AddressUtxo struct {
@@ -625,4 +651,152 @@ func (c *Chain) IsActiveBlock(h Hash) (bool, int64) {
 		return false, -1
 	}
 	return c.isActive(n), n.height
+}
+
+// ---- índice de transações e histórico por endereço ----
+
+type txLoc struct {
+	node *blockNode
+	tx   *Tx
+}
+
+// indexBlock mantém o txindex em sincronia com a cadeia ativa.
+func (c *Chain) indexBlock(n *blockNode, add bool) {
+	for _, tx := range n.block.Txs {
+		if add {
+			c.txIndex[tx.ID()] = txLoc{n, tx}
+		} else {
+			delete(c.txIndex, tx.ID())
+		}
+	}
+}
+
+// TxOutput devolve uma saída de uma tx confirmada (gasta ou não).
+func (c *Chain) TxOutput(op OutPoint) (TxOut, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.txOutputLocked(op)
+}
+
+func (c *Chain) txOutputLocked(op OutPoint) (TxOut, bool) {
+	loc, ok := c.txIndex[op.TxID]
+	if !ok || int(op.Index) >= len(loc.tx.Outputs) {
+		return TxOut{}, false
+	}
+	return loc.tx.Outputs[op.Index], true
+}
+
+type HistoryItem struct {
+	TxID          Hash   `json:"txid"`
+	Height        int64  `json:"height"`
+	Confirmations int64  `json:"confirmations"`
+	Time          int64  `json:"time"`
+	Received      int64  `json:"received"` // soma das saídas para o endereço
+	Sent          int64  `json:"sent"`     // soma das entradas que eram do endereço
+	Coinbase      bool   `json:"coinbase"`
+	Counterparty  string `json:"counterparty"` // outro endereço envolvido (o 1º)
+}
+
+// HistoryFor varre os últimos maxBlocks blocos da cadeia ativa procurando
+// transações que pagam ou gastam o endereço (sem índice por endereço: um nó
+// real usaria um "address index" ou a carteira guardaria o próprio histórico).
+func (c *Chain) HistoryFor(addr string, maxBlocks int64) []HistoryItem {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	tip := c.tip().height
+	var out []HistoryItem
+	for h := tip; h >= 0 && h > tip-maxBlocks; h-- {
+		n := c.active[h]
+		for i, tx := range n.block.Txs {
+			item := HistoryItem{TxID: tx.ID(), Height: h, Confirmations: tip - h + 1, Time: n.header.Timestamp, Coinbase: i == 0}
+			var otherOut, otherIn string
+			for _, o := range tx.Outputs {
+				if o.Address == addr {
+					item.Received += o.Value
+				} else if otherOut == "" {
+					otherOut = o.Address
+				}
+			}
+			if i > 0 {
+				for _, in := range tx.Inputs {
+					if a := AddressFromPubKey(in.PubKey); a != addr {
+						if otherIn == "" {
+							otherIn = a
+						}
+					} else if prev, ok := c.txOutputLocked(in.Prev); ok {
+						item.Sent += prev.Value
+					}
+				}
+			}
+			// Enviei: a contraparte é o destino. Recebi: é quem assinou.
+			if item.Sent > 0 {
+				item.Counterparty = otherOut
+			} else {
+				item.Counterparty = otherIn
+			}
+			if item.Received > 0 || item.Sent > 0 {
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+// TxLocation diz em que bloco da cadeia ativa uma tx está.
+type TxLocation struct {
+	BlockHash     Hash  `json:"blockHash"`
+	Height        int64 `json:"height"`
+	Confirmations int64 `json:"confirmations"`
+	BlockTime     int64 `json:"blockTime"`
+	Index         int   `json:"index"` // posição no bloco (0 = coinbase)
+}
+
+func (c *Chain) LocateTx(id Hash) (*Tx, *TxLocation) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	loc, ok := c.txIndex[id]
+	if !ok {
+		return nil, nil
+	}
+	idx := 0
+	for i, tx := range loc.node.block.Txs {
+		if tx == loc.tx {
+			idx = i
+			break
+		}
+	}
+	return loc.tx, &TxLocation{loc.node.hash, loc.node.height, c.tip().height - loc.node.height + 1, loc.node.header.Timestamp, idx}
+}
+
+// BlockFees calcula a taxa de cada tx de um bloco da cadeia ativa
+// (entradas - saídas, com as entradas resolvidas pelo txindex). -1 = não
+// calculável (bloco fora da cadeia ativa). A coinbase fica com 0.
+func (c *Chain) BlockFees(b *Block) (perTx []int64, total int64) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	perTx = make([]int64, len(b.Txs))
+	for i, tx := range b.Txs {
+		if i == 0 {
+			continue
+		}
+		var in, out int64
+		for _, input := range tx.Inputs {
+			prev, ok := c.txOutputLocked(input.Prev)
+			if !ok {
+				in = -1
+				break
+			}
+			in += prev.Value
+		}
+		if in < 0 {
+			perTx[i] = -1
+			continue
+		}
+		for _, o := range tx.Outputs {
+			out += o.Value
+		}
+		perTx[i] = in - out
+		total += in - out
+	}
+	return perTx, total
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,22 +27,48 @@ func splitList(s string) []string {
 	return out
 }
 
-func main() {
+// defaultName tenta usar o nome do container (ex.: "minibtc-a-3" -> "a-3"),
+// perguntando ao DNS embutido do Docker (127.0.0.11) o nome reverso do
+// próprio IP. Útil com "deploy.replicas". Fora do Docker: hostname.
+func defaultName() string {
 	host, _ := os.Hostname()
-	name := flag.String("name", host, "nome do nó (só para exibição)")
+	ips, err := net.LookupHost(host)
+	if err != nil {
+		return host
+	}
+	for _, ip := range ips {
+		name, err := ptrLookup("127.0.0.11:53", ip)
+		if err != nil || name == "" {
+			continue
+		}
+		n := strings.SplitN(name, ".", 2)[0]
+		if i := strings.Index(n, "-"); i > 0 && strings.Count(n, "-") >= 2 {
+			n = n[i+1:] // remove o prefixo do projeto compose
+		}
+		return n
+	}
+	return host
+}
+
+func main() {
+	name := flag.String("name", "", "nome do nó (só exibição; padrão: nome do container via DNS reverso, ou hostname)")
 	datadir := flag.String("datadir", "", "diretório para persistir blocos (vazio = memória)")
 	listen := flag.String("listen", ":8333", "endereço P2P")
 	httpAddr := flag.String("http", ":8080", "endereço da API HTTP / explorador")
 	seeds := flag.String("dnsseed", "", "DNS seeds separados por vírgula (ex.: seed ou seed:8333)")
 	peers := flag.String("addnode", "", "peers fixos host:porta separados por vírgula")
+	beacon := flag.String("beacon", "", "URL do canal secundário de detecção de partição (opcional)")
 	flag.Parse()
+	if *name == "" {
+		*name = defaultName()
+	}
 
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
 	log.SetPrefix("[" + *name + "] ")
 
 	n, err := node.New(node.Config{
 		Name: *name, DataDir: *datadir, P2PListen: *listen, HTTPListen: *httpAddr,
-		DNSSeeds: splitList(*seeds), Peers: splitList(*peers),
+		DNSSeeds: splitList(*seeds), Peers: splitList(*peers), Beacon: *beacon,
 	})
 	if err != nil {
 		log.Fatal(err)

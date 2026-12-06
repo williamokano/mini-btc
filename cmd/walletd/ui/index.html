@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-btc · carteira</title>
+<style>
+  :root { --bg:#0b0e13; --panel:#141a22; --panel2:#0f141b; --line:#263041; --text:#e7ecf3; --muted:#8d98a8;
+          --accent:#f7931a; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 70% -10%, #1d1406 0%, var(--bg) 55%); color: var(--text); font: 14px/1.5 system-ui, -apple-system, sans-serif; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-bottom: 1px solid var(--line); background: #0b0e13cc; backdrop-filter: blur(6px); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; } header h1 b { color: var(--accent); }
+  .net { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); padding: 5px 12px; border-radius: 99px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .wrap { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; max-width: 1180px; margin: 22px auto; padding: 0 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .accounts .acc { display: flex; gap: 10px; align-items: center; padding: 9px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+  .accounts .acc:hover { background: #1a2230; }
+  .accounts .acc.sel { background: #1f1608; border-color: #5a3a10; }
+  .acc .nm { font-weight: 700; } .acc .ad { font: 11px var(--mono); color: var(--muted); }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 2px solid #000; }
+  .avatar i { display: block; }
+  button { background: #1d2633; color: var(--text); border: 1px solid var(--line); padding: 8px 14px; border-radius: 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); } button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+  button.danger { color: var(--bad); } button:disabled { opacity: .5; cursor: not-allowed; }
+  input, select { width: 100%; background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 9px 11px; border-radius: 10px; font: inherit; }
+  input:focus { outline: none; border-color: var(--accent); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  .hero { text-align: center; padding: 22px 16px; }
+  .hero .addr { font: 12px var(--mono); color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; background: var(--panel2); padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); }
+  .hero .total { font: 800 40px var(--mono); margin: 14px 0 2px; letter-spacing: -1px; }
+  .hero .total small { font-size: 18px; color: var(--muted); }
+  .hero .sub { color: var(--muted); font-size: 13px; }
+  .bal { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+  .bal > div { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; text-align: left; position: relative; }
+  .bal .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .bal .v { font: 700 18px var(--mono); margin-top: 2px; }
+  .bal .h { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .bal .ok .v { color: var(--ok); } .bal .cf .v { color: var(--warn); } .bal .pd .v { color: var(--info); } .bal .im .v { color: #d2a8ff; }
+  .bal > div.flash { animation: flash 1.2s; }
+  @keyframes flash { from { box-shadow: 0 0 0 2px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 12px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: none; background: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: var(--muted); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .act { display: grid; grid-template-columns: 36px 1fr auto; gap: 12px; align-items: center; padding: 10px 6px; border-bottom: 1px solid #1d2532; }
+  .act .ic { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; }
+  .ic.in { background: #12361c; color: var(--ok); } .ic.out { background: #3a1416; color: var(--bad); } .ic.mine { background: #2d1f45; color: #d2a8ff; }
+  .act .t { font-weight: 600; } .act .s { font-size: 12px; color: var(--muted); }
+  .act .amt { font: 700 14px var(--mono); text-align: right; }
+  .amt.pos { color: var(--ok); } .amt.neg { color: var(--bad); }
+  .chip { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 99px; font-weight: 700; }
+  .chip.pending { background: #12263a; color: var(--info); } .chip.confirming { background: #3a2f12; color: var(--warn); } .chip.confirmed { background: #12361c; color: var(--ok); }
+  .bar { height: 4px; background: #232c3a; border-radius: 99px; overflow: hidden; margin-top: 4px; width: 120px; margin-left: auto; }
+  .bar i { display: block; height: 100%; background: var(--warn); transition: width .5s; }
+  .empty { color: var(--muted); text-align: center; padding: 30px; }
+  .row { display: flex; gap: 10px; } .row > * { flex: 1; }
+  .help { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+  .help b { color: var(--text); }
+  .addrbig { font: 15px var(--mono); word-break: break-all; background: var(--panel2); border: 1px dashed var(--accent); padding: 14px; border-radius: 12px; text-align: center; margin: 12px 0; }
+  #toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
+  .toast { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 10px; max-width: 360px; animation: slide .3s; box-shadow: 0 8px 24px #0008; }
+  @keyframes slide { from { transform: translateX(40px); opacity: 0; } }
+  .seed { font: 13px var(--mono); background: #2a1214; border: 1px solid var(--bad); padding: 12px; border-radius: 10px; word-break: break-all; }
+  .risk { font-size: 11px; color: var(--muted); }
+  .hidden { display: none !important; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } .bal { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><b>₿</b> mini-btc · carteira</h1>
+  <div class="net"><span class="dot" id="live"></span><span id="nettxt">conectando…</span></div>
+</header>
+<div id="warnbox" class="hidden" style="max-width:1180px;margin:14px auto 0;padding:12px 16px;border:1px solid var(--bad);background:#2a1214;border-radius:12px"></div>
+<div class="wrap">
+  <aside>
+    <div class="card accounts">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <b>Contas</b><span class="help" id="acccount"></span>
+      </div>
+      <div id="acclist"></div>
+      <div class="row" style="margin-top:12px"><button class="primary" id="btnNew">+ nova conta</button><button id="btnImport">importar</button></div>
+      <div id="newForm" class="hidden" style="margin-top:10px">
+        <label>nome da conta</label><input id="newName" placeholder="ex.: poupanca">
+        <div id="importSeedBox" class="hidden"><label>seed (chave privada, 64 hex)</label><input id="importSeed" spellcheck="false"></div>
+        <div class="row" style="margin-top:10px"><button class="primary" id="btnCreate">criar</button><button id="btnCancel">cancelar</button></div>
+      </div>
+    </div>
+    <div class="card help" style="margin-top:14px">
+      As chaves ficam <b>só nesta carteira</b> (no diretório de carteiras, o mesmo da CLI). O nó recebe apenas
+      transações já <b>assinadas</b>. Nada aqui é custodiado pelo nó.
+    </div>
+  </aside>
+
+  <main>
+    <div class="card">
+      <div class="hero">
+        <div id="accName" style="font-weight:700;font-size:16px;margin-bottom:6px">-</div>
+        <span class="addr" id="accAddr" title="copiar endereço">-</span>
+        <div class="total" id="total">-</div>
+        <div class="sub" id="totalSub">saldo total (confirmado + pendente)</div>
+        <div class="bal">
+          <div class="ok" id="bAvail"><div class="k">disponível</div><div class="v">-</div><div class="h" id="hAvail">≥ N confirmações</div></div>
+          <div class="cf" id="bConf"><div class="k">confirmando</div><div class="v">-</div><div class="h">em blocos, &lt; N confirmações</div></div>
+          <div class="pd" id="bPend"><div class="k">pendente</div><div class="v">-</div><div class="h" id="hPend">na mempool</div></div>
+          <div class="im" id="bImm"><div class="k">imaturo</div><div class="v">-</div><div class="h" id="hImm">recompensa de mineração</div></div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="on" data-tab="activity">Atividade</button>
+        <button data-tab="send">Enviar</button>
+        <button data-tab="receive">Receber</button>
+        <button data-tab="settings">Configurações</button>
+      </div>
+
+      <div data-pane="activity"><div id="activity"></div></div>
+
+      <div data-pane="send" class="hidden">
+        <label>para (conta ou endereço)</label>
+        <input id="sendTo" list="destList" placeholder="nome de uma conta ou endereço de 40 hex" spellcheck="false">
+        <datalist id="destList"></datalist>
+        <div class="row">
+          <div><label>valor</label><input id="sendAmount" placeholder="0.0"></div>
+          <div><label>taxa para o minerador</label><input id="sendFee" value="0.0001"></div>
+        </div>
+        <div class="help" id="sendHint" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:12px"><button id="btnMax">usar máximo</button><button class="primary" id="btnSend">enviar</button></div>
+      </div>
+
+      <div data-pane="receive" class="hidden">
+        <div class="help">Compartilhe este endereço. Ele é o hash da sua chave pública: <code>hex(SHA-256(pubkey)[:20])</code>.</div>
+        <div class="addrbig" id="recvAddr">-</div>
+        <div class="row"><button class="primary" id="btnCopy">copiar endereço</button></div>
+        <div class="help" style="margin-top:12px">Um pagamento aparece primeiro como <b>pendente</b> (na mempool), vira <b>confirmando</b> quando entra num bloco e só fica <b>disponível</b> após N confirmações.</div>
+      </div>
+
+      <div data-pane="settings" class="hidden">
+        <label>confirmações exigidas para considerar o saldo disponível: <b id="confLabel">6</b></label>
+        <input type="range" id="confRange" min="1" max="30" value="6" style="padding:0">
+        <div class="help" id="confHelp" style="margin-top:6px"></div>
+        <label style="margin-top:18px">moedas reservadas pela memória de gastos</label>
+        <div class="help">Moedas que <b>esta carteira</b> já gastou, mas que o nó ainda vê como livres (ele não viu o envio anterior; ex.: partição).
+          A carteira se recusa a gastá-las de novo, para não fazer gasto duplo sem querer. Isso protege você como pagador honesto,
+          mas não protege quem recebe de um pagador malicioso: essa proteção é do recebedor.</div>
+        <div id="reservations" style="margin-top:6px"></div>
+        <label style="margin-top:18px">chave privada desta conta</label>
+        <button id="btnReveal">revelar seed</button>
+        <div id="seedBox" class="seed hidden" style="margin-top:10px"></div>
+        <label style="margin-top:18px">remover conta</label>
+        <button class="danger" id="btnRemove">remover desta carteira</button>
+        <div class="help" style="margin-top:6px">A chave não é apagada: vai para <code>.removidas/</code> no diretório de carteiras.</div>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="toasts"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const COIN = 1e8;
+const fmt = (sats, sign) => {
+  const v = (Math.abs(sats) / COIN).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+  return sign ? (sats > 0 ? '+' : sats < 0 ? '−' : '') + v : (sats < 0 ? '−' : '') + v;
+};
+const short = a => a ? a.slice(0, 8) + '…' + a.slice(-4) : '';
+let current = localStorage.getItem('minibtc.wallet.account') || '';
+let es = null, last = null;
+
+// avatar determinístico (3x3 cores a partir do endereço)
+function avatar(addr) {
+  let html = '';
+  for (let i = 0; i < 9; i++) {
+    const h = parseInt(addr.substr(i * 4, 4) || '0', 16);
+    html += `<i style="background:hsl(${h % 360},70%,${45 + (h % 25)}%)"></i>`;
+  }
+  return `<div class="avatar">${html}</div>`;
+}
+
+let lastErr = '';
+function toastOnce(msg) { if (msg !== lastErr) { lastErr = msg; toast('⚠ ' + msg, 'var(--bad)'); } }
+function toast(msg, color) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.innerHTML = msg;
+  if (color) t.style.borderLeftColor = color;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), 6000);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function connect() {
+  if (es) es.close();
+  es = new EventSource('/api/stream?account=' + encodeURIComponent(current));
+  es.onmessage = ev => render(JSON.parse(ev.data));
+  es.onerror = () => { $('#live').classList.remove('on'); $('#nettxt').textContent = 'reconectando…'; };
+}
+
+function label(st, addr) {
+  if (!addr) return 'desconhecido';
+  return st.labels[addr] ? `${st.labels[addr]}` : short(addr);
+}
+
+function render(st) {
+  // rede
+  if (st.node && st.nodeError) {
+    $('#live').classList.remove('on');
+    $('#nettxt').textContent = `nó ${st.node.name} · ⚠ ${st.nodeError}`;
+    toastOnce(st.nodeError);
+  } else if (st.node) {
+    $('#live').classList.add('on');
+    const ago = Math.max(0, Math.round(Date.now() / 1000 - st.node.tipTime));
+    $('#nettxt').textContent = `nó ${st.node.name} · altura ${st.node.height} · último bloco há ${ago}s · ${st.node.peers} peers`;
+  } else {
+    $('#live').classList.remove('on');
+    $('#nettxt').textContent = 'nó indisponível: ' + (st.nodeError || '');
+  }
+  // contas
+  $('#acccount').textContent = st.accounts.length;
+  $('#acclist').innerHTML = st.accounts.length ? st.accounts.map(a => `
+    <div class="acc ${a.name === st.account.name ? 'sel' : ''}" data-name="${a.name}">
+      ${avatar(a.address)}<div><div class="nm">${a.name}</div><div class="ad">${short(a.address)}</div></div></div>`).join('')
+    : '<div class="empty">nenhuma conta ainda</div>';
+  document.querySelectorAll('.acc').forEach(el => el.onclick = () => select(el.dataset.name));
+  $('#destList').innerHTML = st.accounts.filter(a => a.name !== st.account.name).map(a => `<option value="${a.name}">${short(a.address)}</option>`).join('');
+  if (!st.account.name) return;
+  if (st.account.name !== current) { current = st.account.name; }
+
+  // alertas de partição (b)
+  const wb = $('#warnbox');
+  if (st.warnings && st.warnings.length) {
+    wb.classList.remove('hidden');
+    wb.innerHTML = `<b style="color:var(--bad)">⚠ Possível partição da rede</b>: exigindo <b>${st.required}</b> confirmações (normal: ${st.baseRequired}).<br>` +
+      st.warnings.map(w => `<div class="help" style="margin-top:4px">• ${w.msg}</div>`).join('');
+  } else wb.classList.add('hidden');
+  $('#reservations').innerHTML = (st.reservations || []).length ? st.reservations.map(r => `
+    <div class="act" style="grid-template-columns:1fr auto auto"><div><div class="t">${fmt(r.value)} reservado</div><div class="s">moeda ${r.outpoint.slice(0, 12)}… gasta pela tx ${r.txid.slice(0, 12)}… em ${new Date(r.time * 1000).toLocaleTimeString('pt-BR')}</div></div>
+    <div></div><button class="danger" data-abandon="${r.txid}">abandonar</button></div>`).join('') : '<div class="help">nenhuma</div>';
+  document.querySelectorAll('[data-abandon]').forEach(btn => btn.onclick = async () => {
+    if (!confirm('Abandonar libera essas moedas para um novo envio. Se a tx original ainda confirmar em algum lugar, o novo envio será um GASTO DUPLO e um dos dois recebedores perderá. Continuar?')) return;
+    const r = await api('/api/abandon', { method: 'POST', body: JSON.stringify({ txid: btn.dataset.abandon }) });
+    toast(`${r.released} moeda(s) liberada(s)`);
+  });
+
+  // saldos
+  const b = st.balances, N = st.required;
+  $('#accName').innerHTML = st.account.name;
+  $('#accAddr').innerHTML = `${avatar(st.account.address).replace('avatar', 'avatar" style="width:18px;height:18px;border-width:1px')} ${st.account.address}`;
+  $('#recvAddr').textContent = st.account.address;
+  $('#total').innerHTML = `${fmt(b.total)} <small>moedas</small>`;
+  setBal('#bAvail', b.available);
+  setBal('#bConf', b.confirming);
+  setBal('#bPend', b.pendingIn - b.pendingOut, true);
+  setBal('#bImm', b.immature);
+  $('#hAvail').textContent = `≥ ${N} confirmações · pode gastar`;
+  $('#hPend').textContent = `+${fmt(b.pendingIn)} / −${fmt(b.pendingOut)} na mempool`;
+  $('#hImm').textContent = `recompensa: espera ${st.maturity} blocos`;
+  const locks = [];
+  if (b.locked) locks.push(`${fmt(b.locked)} travado em envios pendentes`);
+  if (b.reserved) locks.push(`${fmt(b.reserved)} reservado pela memória de gastos`);
+  $('#totalSub').textContent = locks.length ? 'saldo total · ' + locks.join(' · ') : 'saldo total (confirmado + pendente)';
+  $('#confLabel').textContent = N;
+  if (document.activeElement !== $('#confRange')) $('#confRange').value = N;
+  $('#confHelp').innerHTML = confHelp(N, st.spacing);
+  $('#sendHint').innerHTML = `Disponível para envio: <b>${fmt(b.available)}</b> (moedas maduras com ≥ ${N} confirmações e que não estão sendo gastas por outra tx pendente). O troco volta para esta conta.`;
+
+  // atividade
+  $('#activity').innerHTML = st.activity.length ? st.activity.map(a => activityRow(st, a, N)).join('') : '<div class="empty">nenhuma transação ainda. Receba moedas de um minerador (aba Receber) ou de outra conta.</div>';
+
+  notify(st);
+  last = st;
+}
+
+function setBal(sel, v, sign) {
+  const el = $(sel), txt = fmt(v, sign);
+  const vv = el.querySelector('.v');
+  if (vv.textContent !== txt && vv.textContent !== '-') { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  vv.textContent = txt;
+}
+
+function activityRow(st, a, N) {
+  const dir = a.coinbase ? 'mine' : a.net >= 0 ? 'in' : 'out';
+  const icon = { mine: '⛏', in: '↓', out: '↑' }[dir];
+  const title = a.coinbase ? 'Recompensa de mineração' : a.net >= 0 ? `Recebido de ${label(st, a.counterparty)}` : `Enviado para ${label(st, a.counterparty)}`;
+  let status;
+  if (a.status === 'pending') status = '<span class="chip pending">pendente · mempool</span>';
+  else if (a.status === 'confirming') status = `<span class="chip confirming">${a.confirmations}/${N} confirmações</span>`;
+  else status = `<span class="chip confirmed">confirmada · ${a.confirmations} conf.</span>`;
+  if (a.coinbase && a.confirmations < st.maturity) status += ` <span class="chip" style="background:#2d1f45;color:#d2a8ff">imatura ${a.confirmations}/${st.maturity}</span>`;
+  const pct = a.status === 'pending' ? 0 : Math.min(100, 100 * a.confirmations / N);
+  const risk = a.status === 'pending' ? 'ainda pode não entrar em bloco nenhum'
+    : `risco de reversão (atacante com 10%): ${a.reversalRisk >= 0.001 ? (a.reversalRisk * 100).toFixed(2) + '%' : a.reversalRisk.toExponential(1)}`;
+  const when = new Date(a.time * 1000).toLocaleTimeString('pt-BR');
+  return `<div class="act">
+    <div class="ic ${dir}">${icon}</div>
+    <div><div class="t">${title}</div><div class="s">${status} · ${when}${a.height ? ' · bloco #' + a.height : ''} · <span title="${a.txid}">${a.txid.slice(0, 10)}…</span></div><div class="risk">${risk}${a.fee ? ' · taxa ' + fmt(a.fee) : ''}</div></div>
+    <div><div class="amt ${a.net >= 0 ? 'pos' : 'neg'}">${fmt(a.net, true)}</div>${a.status !== 'confirmed' ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+  </div>`;
+}
+
+function confHelp(N, spacing) {
+  const mins = (N * spacing / 60).toFixed(1);
+  const p = attackerSuccess(0.10, N), p30 = attackerSuccess(0.30, N);
+  const f = x => x >= 0.001 ? (x * 100).toFixed(2) + '%' : x.toExponential(1);
+  return `Com blocos a cada ~${spacing}s, ${N} confirmações levam ~${mins} min. Pela fórmula do §11 do whitepaper,
+    um atacante com <b>10%</b> do poder de mineração reverteria ${N} confirmações com probabilidade <b>${f(p)}</b>;
+    com <b>30%</b>, <b>${f(p30)}</b>. Quanto mais valor em jogo, mais confirmações vale esperar.`;
+}
+function attackerSuccess(q, z) {
+  const p = 1 - q, lambda = z * (q / p);
+  let sum = 1;
+  for (let k = 0; k <= z; k++) {
+    let poisson = Math.exp(-lambda);
+    for (let i = 1; i <= k; i++) poisson *= lambda / i;
+    sum -= poisson * (1 - Math.pow(q / p, z - k));
+  }
+  return Math.max(0, sum);
+}
+
+// notificações: novos pagamentos e confirmações completas
+function notify(st) {
+  if (!last || last.account.name !== st.account.name) return;
+  const prev = new Map(last.activity.map(a => [a.txid, a]));
+  for (const a of st.activity) {
+    const p = prev.get(a.txid);
+    if (!p && a.status === 'pending' && a.net > 0) toast(`↓ chegando <b>${fmt(a.net)}</b> de ${label(st, a.counterparty)} (pendente)`, 'var(--info)');
+    if (!p && a.coinbase) toast(`⛏ recompensa de mineração <b>${fmt(a.net)}</b> no bloco #${a.height}`, '#d2a8ff');
+    if (p && p.status === 'pending' && a.status !== 'pending') toast(`✔ tx ${a.txid.slice(0, 8)}… entrou no bloco #${a.height}`, 'var(--warn)');
+    if (p && p.status === 'confirming' && a.status === 'confirmed' && !a.coinbase) toast(`✔ ${fmt(a.net, true)} agora tem ${st.required} confirmações: disponível`, 'var(--ok)');
+  }
+  for (const [id, p] of prev) {
+    if (!st.activity.find(a => a.txid === id) && p.status !== 'confirmed')
+      toast(`⚠ tx ${id.slice(0, 8)}… sumiu (reorg ou conflito)`, 'var(--bad)');
+  }
+}
+
+function select(name) {
+  current = name;
+  localStorage.setItem('minibtc.wallet.account', name);
+  last = null;
+  $('#seedBox').classList.add('hidden');
+  connect();
+}
+
+// abas
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab));
+});
+
+// nova conta / importar
+let importing = false;
+$('#btnNew').onclick = () => { importing = false; $('#importSeedBox').classList.add('hidden'); $('#newForm').classList.remove('hidden'); $('#newName').focus(); };
+$('#btnImport').onclick = () => { importing = true; $('#importSeedBox').classList.remove('hidden'); $('#newForm').classList.remove('hidden'); $('#newName').focus(); };
+$('#btnCancel').onclick = () => $('#newForm').classList.add('hidden');
+$('#btnCreate').onclick = async () => {
+  try {
+    const name = $('#newName').value.trim();
+    const acc = importing ? await api('/api/accounts/import', { method: 'POST', body: JSON.stringify({ name, seed: $('#importSeed').value }) })
+                          : await api('/api/accounts', { method: 'POST', body: JSON.stringify({ name }) });
+    toast(`conta <b>${acc.name}</b> ${importing ? 'importada' : 'criada'}: ${short(acc.address)}`, 'var(--ok)');
+    $('#newForm').classList.add('hidden'); $('#newName').value = ''; $('#importSeed').value = '';
+    select(acc.name);
+  } catch (e) { toast('erro: ' + e.message, 'var(--bad)'); }
+};
+
+// enviar
+$('#btnMax').onclick = () => {
+  if (!last) return;
+  const fee = Math.round(parseFloat($('#sendFee').value || '0') * COIN);
+  $('#sendAmount').value = Math.max(0, (last.balances.available - fee) / COIN).toFixed(8);
+};
+$('#btnSend').onclick = async () => {
+  const btn = $('#btnSend'); btn.disabled = true;
+  try {
+    const r = await api('/api/send', { method: 'POST', body: JSON.stringify({ from: current, to: $('#sendTo').value.trim(), amount: $('#sendAmount').value.trim(), fee: $('#sendFee').value.trim() }) });
+    toast(`↑ enviada! tx <b>${r.txid.slice(0, 12)}…</b> está na mempool`, 'var(--accent)');
+    $('#sendAmount').value = '';
+  } catch (e) { toast('não enviada: ' + e.message, 'var(--bad)'); }
+  btn.disabled = false;
+};
+
+// receber
+const copyAddr = () => { navigator.clipboard?.writeText(last?.account.address || ''); toast('endereço copiado'); };
+$('#btnCopy').onclick = copyAddr; $('#accAddr').onclick = copyAddr;
+
+// configurações
+$('#confRange').oninput = () => $('#confLabel').textContent = $('#confRange').value;
+$('#confRange').onchange = () => api('/api/settings', { method: 'POST', body: JSON.stringify({ confirmations: +$('#confRange').value }) });
+$('#btnReveal').onclick = async () => {
+  if (!confirm('A seed é a CHAVE PRIVADA. Quem a tiver controla os fundos. Mostrar?')) return;
+  const r = await api(`/api/accounts/${encodeURIComponent(current)}/reveal`, { method: 'POST' });
+  $('#seedBox').textContent = r.seed; $('#seedBox').classList.remove('hidden');
+};
+$('#btnRemove').onclick = async () => {
+  if (!confirm(`Remover a conta "${current}" desta carteira? (a chave fica arquivada em .removidas/)`)) return;
+  try { await api(`/api/accounts/${encodeURIComponent(current)}`, { method: 'DELETE' }); toast('conta removida'); select(''); }
+  catch (e) { toast('erro: ' + e.message, 'var(--bad)'); }
+};
+
+connect();
+</script>
+</body>
+</html>

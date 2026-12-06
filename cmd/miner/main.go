@@ -30,6 +30,17 @@ type miner struct {
 	hashes  atomic.Uint64
 	extra   uint64
 	found   int
+	maxTxs  int        // política: limite de tx por bloco (0 = máximo do consenso)
+	last    blockStats // seleção do último bloco montado
+}
+
+// blockStats descreve a "disputa" por espaço no bloco.
+type blockStats struct {
+	included   int
+	backlog    int // tx que ficaram de fora (fila)
+	fees       int64
+	minFeeRate float64
+	maxFeeRate float64
 }
 
 type payout struct{ name, address string }
@@ -40,13 +51,14 @@ func main() {
 	payTo := flag.String("payout", "", "lista de carteiras/endereços que se revezam recebendo blocos (ex.: alice,bob,carol)")
 	threads := flag.Int("threads", 1, "threads de mineração")
 	tag := flag.String("tag", "", "texto gravado na coinbase")
+	maxTxs := flag.Int("max-txs", 0, "política: no máximo N tx por bloco (0 = limite do consenso). Como o blockmaxweight do Bitcoin Core")
 	dir := flag.String("wallets", wallet.DefaultDir(), "diretório das carteiras")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[miner] ")
 
 	store := wallet.Store{Dir: *dir}
-	m := &miner{api: client.New(*nodeURL), threads: max(*threads, 1), tag: *tag}
+	m := &miner{api: client.New(*nodeURL), threads: max(*threads, 1), tag: *tag, maxTxs: *maxTxs}
 	targets := []string{*walletName}
 	if *payTo != "" {
 		targets = strings.Split(*payTo, ",")
@@ -110,28 +122,46 @@ func (m *miner) run() {
 			}
 			m.found++
 			m.next++
-			log.Printf("⛏  BLOCO ENCONTRADO altura=%d hash=%s txs=%d → %s [%s] (total %d)",
-				tmpl.Height, res.Hash.Short(), len(block.Txs), pay.name, res.Status, m.found)
+			st := m.last
+			log.Printf("⛏  BLOCO ENCONTRADO altura=%d hash=%s → %s [%s] (total %d) | tx=%d taxas=%s taxa/byte %.1f..%.1f | ficaram na fila %d",
+				tmpl.Height, res.Hash.Short(), pay.name, res.Status, m.found, st.included,
+				wallet.FormatCoins(st.fees), st.minFeeRate, st.maxFeeRate, st.backlog)
 		}
 	}
 }
 
-// assemble monta o bloco candidato: coinbase + tx da mempool (maior taxa/byte).
+// assemble monta o bloco candidato: coinbase + tx da mempool.
+//
+// O template já vem ordenado por TAXA POR BYTE (o que um minerador racional
+// quer: maximizar o que ganha por espaço de bloco), com pais sempre antes das
+// filhas. Quando há mais tx que espaço, o minerador pega o prefixo: as mais
+// bem pagas entram, as baratas esperam. É um leilão pelo espaço do bloco.
 func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
 	m.extra++
+	limit := t.MaxTxs - 1 // -1: a coinbase ocupa um lugar
+	if m.maxTxs > 0 && m.maxTxs < limit {
+		limit = m.maxTxs
+	}
 	var txs []*core.Tx
-	var fees int64
+	st := blockStats{}
 	for _, tt := range t.Txs {
-		if len(txs) >= t.MaxTxs-1 {
+		if len(txs) >= limit {
 			break
 		}
 		txs = append(txs, tt.Tx)
-		fees += tt.Fee
+		st.fees += tt.Fee
+		r := float64(tt.Fee) / float64(tt.Size)
+		if st.minFeeRate == 0 || r < st.minFeeRate {
+			st.minFeeRate = r
+		}
+		st.maxFeeRate = max(st.maxFeeRate, r)
 	}
+	st.included, st.backlog = len(txs), len(t.Txs)-len(txs)
+	m.last = st
 	extra := make([]byte, 8, 8+len(m.tag))
 	binary.BigEndian.PutUint64(extra, m.extra) // extraNonce: muda o merkle root
 	extra = append(extra, m.tag...)
-	cb := core.NewCoinbase(t.Height, extra, []core.TxOut{{Value: t.Subsidy + fees, Address: payTo}})
+	cb := core.NewCoinbase(t.Height, extra, []core.TxOut{{Value: t.Subsidy + st.fees, Address: payTo}})
 	b := &core.Block{Txs: append([]*core.Tx{cb}, txs...)}
 	b.Header = core.BlockHeader{
 		Version: 1, PrevBlock: t.PrevHash, MerkleRoot: core.MerkleRoot(b.Txs),

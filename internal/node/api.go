@@ -57,12 +57,15 @@ type Status struct {
 	Orphans     int       `json:"orphans"`
 	Utxos       int       `json:"utxos"`
 	Uptime      int64     `json:"uptime"`
+	// Alertas de possível partição (ver partition.go).
+	Warnings           []Warning `json:"warnings"`
+	PartitionSuspected bool      `json:"partitionSuspected"`
 }
 
 func (n *Node) Status() Status {
 	tip := n.Chain.Tip()
 	blocks, orphans, utxos := n.Chain.Stats()
-	return Status{
+	st := Status{
 		Name: n.cfg.Name, NodeID: n.P2P.NodeID(), Network: n.cfg.Params.NetworkID, Genesis: n.Chain.GenesisHash(),
 		Height: tip.Height, Tip: tip.Hash, TipTime: tip.Timestamp, Work: tip.Work.String(),
 		Bits: strconv.FormatUint(uint64(tip.Bits), 16), Difficulty: core.Difficulty(tip.Bits, n.cfg.Params),
@@ -70,6 +73,9 @@ func (n *Node) Status() Status {
 		Mempool: n.Mempool.Len(), Blocks: blocks, Orphans: orphans, Utxos: utxos,
 		Uptime: int64(time.Since(n.started).Seconds()),
 	}
+	st.Warnings = n.Warnings()
+	st.PartitionSuspected = len(st.Warnings) > 0
+	return st
 }
 
 // netHashrate: trabalho dos últimos k blocos / tempo que levaram.
@@ -207,7 +213,13 @@ func (n *Node) Handler() http.Handler {
 				inputAddrs[i] = append(inputAddrs[i], addr)
 			}
 		}
-		writeJSON(w, 200, map[string]any{"hash": h, "height": height, "active": active, "block": b, "txids": txids, "inputAddrs": inputAddrs})
+		fees, totalFees := n.Chain.BlockFees(b)
+		sizes := make([]int, len(b.Txs))
+		for i, tx := range b.Txs {
+			sizes[i] = tx.Size()
+		}
+		writeJSON(w, 200, map[string]any{"hash": h, "height": height, "active": active, "block": b, "txids": txids,
+			"inputAddrs": inputAddrs, "fees": fees, "totalFees": totalFees, "sizes": sizes})
 	})
 	mux.HandleFunc("GET /api/block-at/{height}", func(w http.ResponseWriter, r *http.Request) {
 		height, _ := strconv.ParseInt(r.PathValue("height"), 10, 64)
@@ -249,6 +261,9 @@ func (n *Node) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"address": addr, "balance": total, "spendable": spendable, "utxos": utxos})
 	})
+	mux.HandleFunc("GET /api/address/{addr}/wallet", n.walletHandler)
+	mux.HandleFunc("GET /api/tx/{txid}", n.txHandler)
+	mux.HandleFunc("GET /api/blocks", n.blocksHandler)
 	mux.HandleFunc("GET /api/balances", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"balances": n.Chain.Balances(), "labels": n.Labels()})
 	})
@@ -266,4 +281,10 @@ func (n *Node) Handler() http.Handler {
 		writeJSON(w, 200, n.Events(since))
 	})
 	return cors(mux)
+}
+
+// UI expõe os arquivos do explorador (usado também pelo monitor).
+func UI() fs.FS {
+	sub, _ := fs.Sub(uiFS, "ui")
+	return sub
 }

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-btc · topologia ao vivo</title>
+<style>
+  :root { --bg:#0b0e13; --panel:#131820; --line:#273040; --text:#e7ecf3; --muted:#8d98a8; --accent:#f7931a; --ok:#3fb950; --bad:#f85149; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0 340px 0 0; }
+  svg { width: 100%; height: 100%; display: block; }
+  aside { position: fixed; top: 0; right: 0; bottom: 0; width: 340px; background: var(--panel); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; }
+  h1 { font-size: 17px; margin: 0 0 2px; } h1 b { color: var(--accent); }
+  .muted { color: var(--muted); }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: blink 2s infinite; }
+  @keyframes blink { 50% { opacity: .4; } }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .stat { background: #0f141b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .stat .v { font: 700 22px ui-monospace, monospace; }
+  .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat.warn .v { color: var(--accent); }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
+  .chain { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #0f141b; }
+  .chain .top { display: flex; justify-content: space-between; font-family: ui-monospace, monospace; font-size: 12px; }
+  .chain .nodes { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-word; }
+  .chain .best { color: var(--accent); font-weight: 700; font-size: 11px; }
+  .node-label { font: 700 11px system-ui; fill: #000; pointer-events: none; text-anchor: middle; }
+  .node-sub { font: 10px ui-monospace, monospace; fill: var(--muted); pointer-events: none; text-anchor: middle; }
+  .edge { stroke: #3a4456; stroke-width: 1.3; }
+  .edge.hot { stroke: var(--accent); stroke-width: 2.5; }
+  .gnode { cursor: grab; }
+  .gnode circle.body { stroke: #000; stroke-width: 2; }
+  .gnode.off circle.body { fill: #30363d !important; stroke-dasharray: 3 3; }
+  .gnode.warn circle.body { stroke: var(--bad); stroke-width: 4; }
+  .gnode .warnmark { font: 700 13px system-ui; fill: var(--bad); text-anchor: middle; pointer-events: none; }
+  .pulse { fill: none; stroke-width: 3; animation: pulse 1.2s ease-out forwards; pointer-events: none; }
+  @keyframes pulse { from { r: 14; opacity: 1; } to { r: 46; opacity: 0; } }
+  #tip { position: fixed; pointer-events: none; background: #0f141b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px ui-monospace, monospace; display: none; z-index: 5; white-space: pre; }
+  a { color: #58a6ff; }
+  .help { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.5; }
+  label.opt { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="stage"><svg id="svg"><g id="edges"></g><g id="nodes"></g></svg></div>
+<div id="tip"></div>
+<aside>
+  <h1><b>₿</b> mini-btc · topologia</h1>
+  <div class="live"><span class="dot" id="live"></span><span id="livetxt">conectando…</span></div>
+  <div class="stats">
+    <div class="stat"><div class="v" id="sNodes">-</div><div class="k">nós online</div></div>
+    <div class="stat"><div class="v" id="sEdges">-</div><div class="k">conexões TCP</div></div>
+    <div class="stat" id="sCompBox"><div class="v" id="sComp">-</div><div class="k">partições</div></div>
+    <div class="stat" id="sChainBox"><div class="v" id="sChains">-</div><div class="k">pontas distintas</div></div>
+    <div class="stat"><div class="v" id="sDeg">-</div><div class="k">grau médio</div></div>
+    <div class="stat"><div class="v" id="sMem">-</div><div class="k">tx em mempools</div></div>
+  </div>
+  <h2>Cadeias (por trabalho acumulado)</h2>
+  <div id="chains"></div>
+  <label class="opt"><input type="checkbox" id="optGroup" checked> agrupar nós pela cadeia</label>
+  <label class="opt"><input type="checkbox" id="optHot" checked> destacar propagação de blocos</label>
+  <div class="help">
+    Atualização em tempo real via <b>Server-Sent Events</b> (<code>/api/stream</code>). Cada nó é um container;
+    arestas são conexões TCP P2P. Cada nó abre no máximo <b>8 conexões de saída</b> e aceita até 32 de entrada,
+    por isso a rede é uma malha parcial. Um <b>pulso</b> indica que o nó acabou de mudar de ponta: veja a onda de
+    propagação de cada bloco. Tamanho do nó = número de conexões. <b style="color:var(--bad)">Anel vermelho + ⚠</b> = o nó
+    detectou que pode estar numa partição menor (blocos lentos, queda de peers ou uma cadeia mais pesada anunciada no canal secundário). Arraste os nós para reorganizar.<br><br>
+    <a href="/explorer/" target="_blank">abrir o explorador (blocos, mempool, carteiras) ↗</a>
+  </div>
+</aside>
+
+<script>
+const $ = s => document.querySelector(s);
+const NS = 'http://www.w3.org/2000/svg';
+const palette = ['#f7931a', '#d2a8ff', '#3fb950', '#58a6ff', '#ff7b72', '#e3b341', '#79c0ff'];
+const sim = new Map();       // nodeId/ip -> {x,y,vx,vy,el,...}
+let snap = null, chainColor = new Map(), dragging = null, warm = 0;
+const lastTip = new Map();
+
+// ---------------- tempo real ----------------
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.onopen = () => { $('#live').classList.add('on'); $('#livetxt').textContent = 'ao vivo'; };
+  es.onerror = () => { $('#live').classList.remove('on'); $('#livetxt').textContent = 'reconectando…'; };
+  es.onmessage = ev => update(JSON.parse(ev.data));
+}
+
+function key(n) { return n.nodeId || n.ip; }
+
+function update(s) {
+  snap = s;
+  chainColor = new Map((s.chains || []).map((c, i) => [c.tip, palette[i % palette.length]]));
+  const W = $('#stage').clientWidth, H = $('#stage').clientHeight;
+  const alive = new Set();
+  for (const n of s.nodes || []) {
+    const k = key(n);
+    alive.add(k);
+    let p = sim.get(k);
+    if (!p) {
+      const a = (sim.size / 26) * Math.PI * 2 + Math.random() * 0.2;
+      const R = Math.min(W, H) * 0.35;
+      p = { x: W / 2 + Math.cos(a) * R, y: H / 2 + Math.sin(a) * R, vx: 0, vy: 0 };
+      warm = 200; // novos nós: estabiliza o layout antes de desenhar
+      p.el = document.createElementNS(NS, 'g');
+      p.el.classList.add('gnode');
+      p.el.innerHTML = '<circle class="body"></circle><text class="node-label" dy="4"></text><text class="node-sub"></text><text class="warnmark"></text>';
+      p.el.addEventListener('pointerdown', e => { dragging = p; p.el.setPointerCapture(e.pointerId); });
+      p.el.addEventListener('pointermove', e => showTip(e, p.n));
+      p.el.addEventListener('pointerleave', () => $('#tip').style.display = 'none');
+      $('#nodes').appendChild(p.el);
+      sim.set(k, p);
+    }
+    // pulso quando a ponta muda (o bloco chegou a este nó)
+    if (n.online && lastTip.has(k) && lastTip.get(k) !== n.tip) pulse(p, chainColor.get(n.tip));
+    if (n.online) lastTip.set(k, n.tip);
+    p.n = n;
+  }
+  for (const [k, p] of sim) if (!alive.has(k)) { p.el.remove(); sim.delete(k); }
+  renderEdges();
+  renderPanel(s);
+}
+
+function pulse(p, color) {
+  if (!$('#optHot').checked) return;
+  const c = document.createElementNS(NS, 'circle');
+  c.setAttribute('class', 'pulse');
+  c.setAttribute('stroke', color || '#fff');
+  c.setAttribute('cx', p.x); c.setAttribute('cy', p.y);
+  $('#edges').appendChild(c);
+  p.pulseEl = c;
+  setTimeout(() => c.remove(), 1300);
+  p.hotUntil = performance.now() + 1500;
+}
+
+function renderEdges() {
+  const g = $('#edges');
+  g.querySelectorAll('line').forEach(l => l.remove());
+  for (const e of snap.edges || []) {
+    const l = document.createElementNS(NS, 'line');
+    l.classList.add('edge');
+    l.dataset.a = e.from; l.dataset.b = e.to;
+    g.insertBefore(l, g.firstChild);
+  }
+}
+
+function renderPanel(s) {
+  const online = (s.nodes || []).filter(n => n.online);
+  $('#sNodes').textContent = `${online.length}/${(s.nodes || []).length}`;
+  $('#sEdges').textContent = (s.edges || []).length;
+  $('#sComp').textContent = s.components;
+  $('#sChains').textContent = (s.chains || []).length;
+  $('#sCompBox').classList.toggle('warn', s.components > 1);
+  $('#sChainBox').classList.toggle('warn', (s.chains || []).length > 1);
+  $('#sDeg').textContent = online.length ? (2 * (s.edges || []).length / online.length).toFixed(1) : '-';
+  $('#sMem').textContent = online.reduce((a, n) => a + n.mempool, 0);
+  $('#chains').innerHTML = (s.chains || []).map((c, i) => `
+    <div class="chain" style="--c:${chainColor.get(c.tip)}">
+      <div class="top"><span>#${c.height} · ${c.tip.slice(0, 12)}</span>${i === 0 ? '<span class="best">MAIS TRABALHO</span>' : ''}</div>
+      <div class="top muted"><span>trabalho ${BigInt(c.work).toLocaleString('pt-BR')}</span><span>${c.nodes.length} nó(s)</span></div>
+      <div class="nodes">${c.nodes.join(', ')}</div>
+    </div>`).join('');
+}
+
+function showTip(e, n) {
+  if (!n) return;
+  const t = $('#tip');
+  t.style.display = 'block';
+  t.style.left = (e.clientX + 14) + 'px'; t.style.top = (e.clientY + 10) + 'px';
+  t.textContent = n.online
+    ? `${n.name}  (${n.ip})${(n.warnings || []).length ? '\n⚠ ALERTA: ' + n.warnings.join(', ') : ''}\naltura   ${n.height}\nponta    ${n.tip.slice(0, 16)}…\npeers    ${n.peers} (${n.outbound} saída, ${n.inbound} entrada)\nconhece  ${n.knownAddrs} endereços\nmempool  ${n.mempool}\nblocos   ${n.blocks} na árvore (todos os ramos)`
+    : `${n.name} (${n.ip})\noffline`;
+}
+
+addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const r = $('#svg').getBoundingClientRect();
+  dragging.x = e.clientX - r.left; dragging.y = e.clientY - r.top; dragging.vx = dragging.vy = 0;
+});
+addEventListener('pointerup', () => dragging = null);
+
+// ---------------- física (força dirigida) ----------------
+const MAX_V = 12;
+function physics() {
+  const W = $('#stage').clientWidth, H = $('#stage').clientHeight;
+  const ps = [...sim.values()];
+  const group = $('#optGroup').checked;
+  // repulsão entre todos (distância mínima evita "explosões" com nós sobrepostos)
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+    const a = ps[i], b = ps[j];
+    let dx = a.x - b.x, dy = a.y - b.y;
+    let d2 = Math.max(dx * dx + dy * dy, 400);
+    const d = Math.sqrt(d2), f = 2600 / d2;
+    if (dx === 0 && dy === 0) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
+    a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d;
+  }
+  // molas nas arestas
+  for (const e of snap?.edges || []) {
+    const a = sim.get(e.from), b = sim.get(e.to);
+    if (!a || !b) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const f = (d - 110) * 0.004;
+    a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d;
+  }
+  // atração para o centro do grupo (mesma cadeia) e para o centro da tela
+  const centers = new Map();
+  if (group) {
+    for (const p of ps) {
+      const t = p.n?.online ? p.n.tip : 'off';
+      const c = centers.get(t) || { x: 0, y: 0, n: 0 };
+      c.x += p.x; c.y += p.y; c.n++; centers.set(t, c);
+    }
+  }
+  for (const p of ps) {
+    p.vx += (W / 2 - p.x) * 0.002; p.vy += (H / 2 - p.y) * 0.002;
+    if (group) {
+      const c = centers.get(p.n?.online ? p.n.tip : 'off');
+      p.vx += (c.x / c.n - p.x) * 0.004; p.vy += (c.y / c.n - p.y) * 0.004;
+    }
+    if (p === dragging) continue;
+    p.vx = Math.max(-MAX_V, Math.min(MAX_V, p.vx * 0.82));
+    p.vy = Math.max(-MAX_V, Math.min(MAX_V, p.vy * 0.82));
+    p.x = Math.max(30, Math.min(W - 30, p.x + p.vx));
+    p.y = Math.max(30, Math.min(H - 30, p.y + p.vy));
+  }
+}
+
+function step() {
+  if (warm > 0) { for (; warm > 0; warm--) physics(); }
+  physics();
+  draw();
+  requestAnimationFrame(step);
+}
+
+function draw() {
+  const now = performance.now();
+  for (const l of $('#edges').querySelectorAll('line')) {
+    const a = sim.get(l.dataset.a), b = sim.get(l.dataset.b);
+    if (!a || !b) continue;
+    l.setAttribute('x1', a.x); l.setAttribute('y1', a.y); l.setAttribute('x2', b.x); l.setAttribute('y2', b.y);
+    l.classList.toggle('hot', (a.hotUntil > now) && (b.hotUntil > now));
+  }
+  for (const p of sim.values()) {
+    const n = p.n || {};
+    const r = 12 + Math.min(14, (n.peers || 0) * 0.9);
+    p.el.setAttribute('transform', `translate(${p.x},${p.y})`);
+    p.el.classList.toggle('off', !n.online);
+    const warn = n.online && (n.warnings || []).length > 0;
+    p.el.classList.toggle('warn', warn);
+    const wm = p.el.querySelector('.warnmark');
+    wm.setAttribute('y', -r - 6);
+    wm.textContent = warn ? '⚠' : '';
+    const c = p.el.querySelector('circle.body');
+    c.setAttribute('r', r);
+    c.setAttribute('fill', chainColor.get(n.tip) || '#30363d');
+    p.el.querySelector('.node-label').textContent = n.name || '?';
+    const sub = p.el.querySelector('.node-sub');
+    sub.setAttribute('y', r + 13);
+    sub.textContent = n.online ? `#${n.height}` : 'offline';
+    if (p.pulseEl) { p.pulseEl.setAttribute('cx', p.x); p.pulseEl.setAttribute('cy', p.y); }
+  }
+}
+
+connect();
+requestAnimationFrame(step);
+</script>
+</body>
+</html>
