@@ -216,3 +216,38 @@ func TestTxIndexAndHistoryFollowReorg(t *testing.T) {
 		t.Fatal("txindex perdeu tx do tronco")
 	}
 }
+
+func TestMempoolSnapshotRestore(t *testing.T) {
+	a := newKey(t, 1)
+	c, b1 := matureChain(t, a)
+	mp := NewMempool(c)
+	parent := spendOut(a, b1.Txs[0], 0, a.addr, 1000)
+	child := spendOut(a, parent, 0, a.addr, 1000)
+	mp.Add(parent)
+	mp.Add(child)
+	store := NewFileMempoolStore(t.TempDir())
+	if err := store.Save(mp.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := store.Load()
+	if err != nil || len(saved) != 2 || saved[0].Tx.ID() != parent.ID() {
+		t.Fatalf("snapshot deveria ter pai antes da filha: %v %v", len(saved), err)
+	}
+	fresh := NewMempool(c)
+	if restored, _ := fresh.Restore(saved); restored != 2 || !fresh.Has(child.ID()) {
+		t.Fatalf("restore deveria recolocar pai e filha, voltaram %d", restored)
+	}
+
+	// Enquanto o nó estava "desligado", o pai foi minerado.
+	tip := c.Tip()
+	blk := mine(t, c, tip.Hash, tip.Height+1, a.addr, ts(tip.Height+1), parent)
+	mustProcess(t, c, blk)
+	after := NewMempool(c)
+	restored, _ := after.Restore(saved)
+	if restored != 1 || after.Has(parent.ID()) || !after.Has(child.ID()) {
+		t.Fatalf("pai confirmado deveria cair e a filha voltar: restored=%d", restored)
+	}
+	if e := after.Entries(); e[0].Depth != 0 {
+		t.Fatal("a filha agora gasta uma saída confirmada (profundidade 0)")
+	}
+}

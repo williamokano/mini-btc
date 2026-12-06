@@ -4,6 +4,7 @@
 package node
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -21,8 +22,14 @@ type Config struct {
 	DNSSeeds   []string
 	Peers      []string
 	Beacon     string // URL do canal secundário (opcional)
-	Params     *core.Params
-	Logf       func(format string, args ...any)
+	// Mempool: "memory" (padrão; tx pendentes somem se o nó reiniciar) ou
+	// "disk" (write-ahead log em DataDir/mempool.wal + checkpoints em
+	// mempool.jsonl; ao subir, recarrega revalidando tudo).
+	Mempool string
+	// MempoolFsync: intervalo do group commit do WAL (0 = fsync a cada registro).
+	MempoolFsync time.Duration
+	Params       *core.Params
+	Logf         func(format string, args ...any)
 }
 
 type Event struct {
@@ -48,6 +55,9 @@ type Node struct {
 	labels  map[string]string // endereço -> nome (cosmético, local)
 
 	partition partitionDetector
+
+	wal       *core.MempoolWAL // nil = mempool só em memória
+	stopSaver chan struct{}
 }
 
 func New(cfg Config) (*Node, error) {
@@ -74,6 +84,33 @@ func New(cfg Config) (*Node, error) {
 		}
 	}
 	n.Mempool = core.NewMempool(n.Chain)
+	switch cfg.Mempool {
+	case "", "memory":
+	case "disk":
+		if cfg.DataDir == "" {
+			return nil, errors.New("-mempool disk exige -datadir")
+		}
+		saved, replayed, err := core.LoadMempoolState(cfg.DataDir)
+		if err != nil {
+			return nil, fmt.Errorf("lendo a mempool salva: %w", err)
+		}
+		if len(saved) > 0 || replayed > 0 {
+			restored, orphans := n.Mempool.Restore(saved)
+			n.event("mempool", "mempool recuperada do disco (checkpoint + %d registros do WAL): %d tx, %d voltaram, %d órfãs, %d descartadas (confirmadas ou inválidas enquanto o nó estava fora)",
+				replayed, len(saved), restored, orphans, len(saved)-restored-orphans)
+		}
+		wal, err := core.OpenMempoolWAL(cfg.DataDir, cfg.MempoolFsync)
+		if err != nil {
+			return nil, err
+		}
+		n.wal = wal
+		n.Mempool.SetJournal(wal)
+		if err := wal.Checkpoint(n.Mempool.Snapshot); err != nil { // começa com WAL limpo
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("-mempool deve ser memory ou disk (veio %q)", cfg.Mempool)
+	}
 	n.P2P = p2p.NewServer(p2p.Config{
 		Network:    cfg.Params.NetworkID,
 		ListenAddr: cfg.P2PListen,
@@ -93,6 +130,25 @@ func (n *Node) Start() error {
 	if n.cfg.Beacon != "" {
 		go n.beaconLoop(n.cfg.Beacon)
 	}
+	if n.wal != nil {
+		n.stopSaver = make(chan struct{})
+		go func() { // checkpoints: a cada intervalo ou quando o WAL fica grande
+			t := time.NewTicker(5 * time.Second)
+			defer t.Stop()
+			last := time.Now()
+			for {
+				select {
+				case <-t.C:
+					if time.Since(last) >= checkpointInterval || n.wal.Records() >= checkpointRecords {
+						n.checkpointMempool()
+						last = time.Now()
+					}
+				case <-n.stopSaver:
+					return
+				}
+			}
+		}()
+	}
 	go func() { // avalia os sinais de partição periodicamente (gera eventos)
 		for range time.Tick(10 * time.Second) {
 			n.Warnings()
@@ -102,7 +158,30 @@ func (n *Node) Start() error {
 	return nil
 }
 
+var (
+	checkpointInterval = 60 * time.Second
+	checkpointRecords  = 50_000
+)
+
+// checkpointMempool grava o estado completo e recomeça o WAL (modo "disk").
+func (n *Node) checkpointMempool() {
+	if n.wal == nil {
+		return
+	}
+	if err := n.wal.Checkpoint(n.Mempool.Snapshot); err != nil {
+		n.event("mempool", "erro no checkpoint da mempool: %v", err)
+	}
+}
+
 func (n *Node) Stop() {
+	if n.stopSaver != nil {
+		close(n.stopSaver)
+	}
+	if n.wal != nil {
+		n.checkpointMempool()
+		n.wal.Close()
+		n.cfg.Logf("[mempool] checkpoint final: %d tx gravadas", n.Mempool.Len())
+	}
 	n.P2P.Stop()
 	if n.store != nil {
 		n.store.Close()

@@ -21,10 +21,16 @@
 # Carteira (GUI):     http://localhost:18090
 name: minibtc
 
+# Mempool dos nós: "memory" (padrão do laboratório) ou "disk" (write-ahead log
+# em /data/chain/mempool.wal + checkpoints; recarrega revalidando).
+#   MEMPOOL=disk docker compose up -d
+# Obs.: os nós replicados guardam /data/chain no próprio container: os dados
+# sobrevivem a stop/start/restart, mas não a recriar o container.
 x-node: &node
   build: .
   image: minibtc:latest
   restart: unless-stopped
+  environment: ["MINIBTC_MEMPOOL=${MEMPOOL:-memory}"]
   command: ["-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain", "-beacon", "http://beacon:8080"]
 
 # Política dos mineradores: no máximo MAX_TXS tx por bloco (padrão 50; o

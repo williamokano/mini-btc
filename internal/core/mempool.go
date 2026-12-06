@@ -24,6 +24,16 @@ type Mempool struct {
 	spends  map[OutPoint]Hash // quem na mempool gasta cada saída
 	orphans map[Hash]*orphanTx
 	max     int
+
+	journal MempoolJournal // opcional: WAL (registra cada mudança na hora)
+	quiet   bool           // suprime o journal durante reconstruções
+}
+
+// SetJournal liga um write-ahead log (ver mempool_wal.go).
+func (m *Mempool) SetJournal(j MempoolJournal) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.journal = j
 }
 
 type MempoolEntry struct {
@@ -113,6 +123,9 @@ func (m *Mempool) addLocked(tx *Tx, added time.Time) (Hash, error) {
 	m.txs[id] = &MempoolEntry{Tx: tx, ID: id, Fee: fee, Size: tx.Size(), Added: added, Depth: depth}
 	for _, in := range tx.Inputs {
 		m.spends[in.Prev] = id
+	}
+	if m.journal != nil && !m.quiet {
+		m.journal.RecordAdd(tx, added)
 	}
 	return id, nil
 }
@@ -233,9 +246,29 @@ func (m *Mempool) Update(res *ProcessResult) {
 	for _, o := range m.orphans {
 		cands = append(cands, cand{o.tx, o.added, true})
 	}
+	before := m.txs
 	m.txs = map[Hash]*MempoolEntry{}
 	m.spends = map[OutPoint]Hash{}
 	m.orphans = map[Hash]*orphanTx{}
+	// Reconstrução silenciosa: no fim, o journal recebe só a DIFERENÇA (o que
+	// saiu e o que entrou), senão o WAL cresceria com a mempool inteira a cada bloco.
+	m.quiet = true
+	defer func() {
+		m.quiet = false
+		if m.journal == nil {
+			return
+		}
+		for id := range before {
+			if _, still := m.txs[id]; !still {
+				m.journal.RecordDel(id)
+			}
+		}
+		for id, e := range m.txs {
+			if _, was := before[id]; !was {
+				m.journal.RecordAdd(e.Tx, e.Added)
+			}
+		}
+	}()
 
 	pending := cands
 	for progress := true; progress && len(pending) > 0; {
@@ -384,4 +417,61 @@ func (m *Mempool) SpentInMempool(op OutPoint) bool {
 	defer m.mu.Unlock()
 	_, ok := m.spends[op]
 	return ok
+}
+
+// ---------- persistência (opcional) ----------
+
+// SavedTx é uma tx da mempool como gravada em disco.
+type SavedTx struct {
+	Tx     *Tx       `json:"tx"`
+	Added  time.Time `json:"added"`
+	Orphan bool      `json:"orphan,omitempty"`
+}
+
+// Snapshot devolve a mempool em ordem pai -> filha (+ órfãs), pronta para gravar.
+func (m *Mempool) Snapshot() []SavedTx {
+	entries := m.Entries() // já topológica
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]SavedTx, 0, len(entries)+len(m.orphans))
+	for _, e := range entries {
+		out = append(out, SavedTx{Tx: e.Tx, Added: e.Added})
+	}
+	for _, o := range m.orphans {
+		out = append(out, SavedTx{Tx: o.tx, Added: o.added, Orphan: true})
+	}
+	return out
+}
+
+// Restore recoloca tx salvas, REVALIDANDO cada uma contra a cadeia atual: o
+// que foi confirmado ou ficou inválido enquanto o nó estava desligado cai.
+// Devolve quantas voltaram à mempool e quantas viraram órfãs.
+func (m *Mempool) Restore(saved []SavedTx) (restored, orphans int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.quiet = true // o estado restaurado vira um checkpoint logo em seguida
+	defer func() { m.quiet = false }()
+	pending := saved
+	for progress := true; progress && len(pending) > 0; { // várias passadas: pai antes de filha
+		progress = false
+		var next []SavedTx
+		for _, s := range pending {
+			_, err := m.addLocked(s.Tx, s.Added)
+			switch {
+			case err == nil:
+				restored++
+				progress = true
+			case errors.Is(err, ErrOrphanTx):
+				next = append(next, s)
+			}
+		}
+		pending = next
+	}
+	for _, s := range pending {
+		if s.Orphan { // só quem já era órfã continua esperando o pai
+			m.stashOrphan(s.Tx.ID(), s.Tx, s.Added)
+			orphans++
+		}
+	}
+	return restored, orphans
 }

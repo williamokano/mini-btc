@@ -58,6 +58,8 @@ func main() {
 	seeds := flag.String("dnsseed", "", "DNS seeds separados por vírgula (ex.: seed ou seed:8333)")
 	peers := flag.String("addnode", "", "peers fixos host:porta separados por vírgula")
 	beacon := flag.String("beacon", "", "URL do canal secundário de detecção de partição (opcional)")
+	mempool := flag.String("mempool", envOr("MINIBTC_MEMPOOL", "memory"), "memory (laboratório) ou disk (WAL + checkpoints no -datadir)")
+	mempoolFsync := flag.Duration("mempool-fsync", 200*time.Millisecond, "modo disk: intervalo do group commit do WAL (0 = fsync a cada registro)")
 	flag.Parse()
 	if *name == "" {
 		*name = defaultName()
@@ -68,7 +70,7 @@ func main() {
 
 	n, err := node.New(node.Config{
 		Name: *name, DataDir: *datadir, P2PListen: *listen, HTTPListen: *httpAddr,
-		DNSSeeds: splitList(*seeds), Peers: splitList(*peers), Beacon: *beacon,
+		DNSSeeds: splitList(*seeds), Peers: splitList(*peers), Beacon: *beacon, Mempool: *mempool, MempoolFsync: *mempoolFsync,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -92,4 +94,11 @@ func main() {
 	defer cancel()
 	srv.Shutdown(ctx)
 	n.Stop()
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }

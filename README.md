@@ -116,6 +116,30 @@ bin/walletd -node http://localhost:8001 -listen 127.0.0.1:18090 &
 
 ---
 
+## Mempool: memória ou disco (WAL)
+
+| modo | como ativar | comportamento |
+|---|---|---|
+| `memory` (padrão) | `-mempool memory` | tx pendentes vivem só na RAM; reiniciar o nó as perde |
+| `disk` | `-mempool disk -datadir DIR` (ou `MEMPOOL=disk docker compose up -d`) | **write-ahead log**: cada mudança vai para `DIR/mempool.wal` na hora em que acontece; checkpoints periódicos em `DIR/mempool.jsonl` |
+
+Como funciona o modo `disk` (`internal/core/mempool_wal.go`):
+
+- **WAL:** uma linha por evento, `add` (tx entrou) ou `del` (minerada, conflitante, inválida após reorg).
+  Num bloco, a mempool registra só a **diferença**, não a mempool inteira.
+- **Group commit:** os registros vão para um buffer e são gravados e sincronizados (`fsync`) em lote a
+  cada `-mempool-fsync` (padrão 200 ms). Uma queda perde no máximo esse intervalo. Com
+  `-mempool-fsync 0` o `fsync` é feito a cada registro: durabilidade máxima, vazão menor.
+- **Checkpoint** (a cada 60 s, ou 50 mil registros, e ao desligar): o WAL é rotacionado (`.old`), o
+  estado completo é gravado atomicamente e o `.old` é apagado, sem travar a mempool.
+- **Recuperação:** checkpoint + `wal.old` + `wal`, reaplicados em ordem. O replay é idempotente, então
+  uma queda em qualquer ponto é segura, e uma linha cortada no fim é ignorada. Depois, cada tx é
+  **revalidada** contra a cadeia atual, em ordem pai→filha.
+- **Órfãs** ficam só no checkpoint; se se perderem numa queda, o nó pede o pai de novo quando a filha voltar.
+
+Para usar um banco (SQLite, bbolt...), basta implementar `core.MempoolJournal` (`RecordAdd`/`RecordDel`)
+e o armazenamento do checkpoint.
+
 ## Partições: o que pode dar errado e as defesas
 
 Durante uma partição cada lado tem uma história válida. Na reconciliação vence a de **mais trabalho**,
@@ -219,8 +243,8 @@ milhares de linhas) é a **robustez adversarial**. A tabela completa está na se
 
 - **Simplificado:** sem linguagem de script (1 saída = 1 endereço), formato JSON no fio, limite de
   bloco por número de tx, `bestCandidate` O(n), histórico por varredura (sem índice por endereço),
-  chaves da carteira sem criptografia em repouso, **mempool só em memória** (reiniciar o nó perde as
-  tx pendentes; não há retransmissão automática pela carteira).
+  chaves da carteira sem criptografia em repouso, mempool em memória por padrão (`-mempool disk`
+  persiste), sem retransmissão automática de tx pendentes pela carteira.
 - **Ausente:** headers-first, compact blocks, banimento por mau comportamento, proteção anti-eclipse
   (buckets new/tried), LevelDB para UTXO, pruning, SegWit/Taproot, RBF, estimativa de taxa.
 

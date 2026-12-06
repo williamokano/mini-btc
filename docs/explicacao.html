@@ -749,7 +749,7 @@ for i := range tx.Inputs {
     <tr><td>Sincronização</td><td><span class="pill m">parcial</span> blocks-first (getblocks/inv/getdata), como em 2009</td><td>headers-first, download paralelo de vários peers, compact blocks (BIP152)</td></tr>
     <tr><td>Proteção contra DoS</td><td><span class="pill m">básica</span> limites de tamanho, timeouts</td><td>pontuação de mau comportamento, banimento, limites de órfãos/mempool por peer, eviction</td></tr>
     <tr><td>Armazenamento</td><td><span class="pill m">simples</span> JSONL append-only + UTXO em memória</td><td>blk*.dat + rev*.dat (undo) + LevelDB para o UTXO (chainstate), pruning</td></tr>
-    <tr><td>Mempool</td><td><span class="pill y">sim</span> cadeias não confirmadas, pool de órfãs, ordem pai→filha no bloco</td><td>+ RBF, pacotes, estimativa de taxa, limites de ancestrais/descendentes por tamanho</td></tr>
+    <tr><td>Mempool</td><td><span class="pill y">sim</span> cadeias não confirmadas, pool de órfãs, ordem pai→filha no bloco, persistência opcional com write-ahead log (<code>-mempool disk</code>)</td><td>+ RBF, pacotes, estimativa de taxa, limites de ancestrais/descendentes por tamanho</td></tr>
     <tr><td>Formato de fio</td><td>JSON por linha (legível!)</td><td>binário com magic bytes, checksum, v2 criptografado (BIP324)</td></tr>
   </table>
   <h3>Custos assintóticos</h3>
@@ -835,7 +835,7 @@ for _, tt := range t.Txs {       // já vem ordenado por taxa/byte
     <tr><td><b>alta</b></td><td>1.953</td><td>555 de 555</td><td><b>2 / 3 / 4</b></td><td><b>5 s / 17 s</b></td></tr>
     <tr><td>baixa</td><td>39</td><td>1.310 de 2.217*</td><td>10 / 20 / 36</td><td>60 s / 183 s</td></tr>
   </table>
-  <p class="muted" style="font-size:13px">* As 906 restantes eram o fim da fila e se perderam quando todos os nós foram reiniciados: a mempool vive só na memória. O Bitcoin Core salva a mempool em disco (<code>mempool.dat</code>) e as carteiras retransmitem o que não confirmou. Veja <code>scripts/feemarket.py</code> e o roteiro <code>mercado-de-taxas</code> do simulador.</p>
+  <p class="muted" style="font-size:13px">* As 906 restantes eram o fim da fila e se perderam quando todos os nós foram reiniciados com a mempool só em memória. Hoje dá para evitar com <code>-mempool disk</code>: cada mudança vai para um write-ahead log na hora, com checkpoints periódicos (como o <code>mempool.dat</code> do Bitcoin Core, só que sem perder o que chegou desde o último salvamento); falta a carteira retransmitir o que não confirmou. Veja <code>scripts/feemarket.py</code> e o roteiro <code>mercado-de-taxas</code> do simulador.</p>
 </section>
 
 <!-- ================================================================ -->

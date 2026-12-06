@@ -247,8 +247,10 @@ type Channel struct {
 - [ ] Formato binário no fio, com magic bytes e checksum; criptografia de transporte (BIP324).
 - [x] Mempool com cadeias não confirmadas, pool de órfãs e ordem pai→filha no template (feito).
 - [ ] RBF (substituição por taxa) e estimativa de taxa.
-- [ ] Persistir a mempool em disco (como o `mempool.dat`) e fazer a carteira **retransmitir** tx não
-      confirmadas: no laboratório, 906 tx de taxa baixa se perderam quando todos os nós foram reiniciados.
+- [x] Persistir a mempool em disco (`-mempool disk`): write-ahead log com group commit + checkpoints.
+- [ ] Fazer a carteira **retransmitir** tx não confirmadas (no laboratório, 906 tx de taxa baixa se
+      perderam quando todos os nós foram reiniciados em modo memória).
+- [ ] Implementação de `MempoolJournal` em banco (SQLite/bbolt), se a mempool crescer muito.
 - [ ] Beacon com cabeçalhos completos desde o ponto de divergência (hoje só a ponta tem o PoW verificado)
       e vários canais independentes (HTTP espelhado, DNS TXT, Nostr...).
 - [ ] Carteira desktop nativa com [Gio](https://gioui.org) (modo imediato, GPU), reaproveitando a lógica do `walletd`.
