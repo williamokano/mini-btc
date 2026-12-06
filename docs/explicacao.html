@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-btc · como funciona o protocolo do whitepaper, na teoria e no código</title>
+<style>
+  :root {
+    --bg: #0b0e13; --panel: #131820; --panel2: #0f141b; --line: #273040; --text: #e7ecf3; --muted: #8d98a8;
+    --accent: #f7931a; --a: #58a6ff; --b: #d2a8ff; --ok: #3fb950; --bad: #f85149; --warn: #d29922;
+    --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  nav { position: fixed; top: 0; left: 0; bottom: 0; width: 250px; padding: 22px 16px; border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel2); }
+  nav h1 { font-size: 18px; margin: 0 0 4px; } nav h1 b { color: var(--accent); }
+  nav .sub { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+  nav a { display: block; color: var(--muted); text-decoration: none; font-size: 14px; padding: 5px 8px; border-radius: 6px; }
+  nav a:hover, nav a.on { color: var(--text); background: #1b2330; }
+  nav a span { color: var(--accent); font-family: var(--mono); font-size: 12px; margin-right: 6px; }
+  main { margin-left: 250px; max-width: 1180px; padding: 0 40px 120px; }
+  section { padding: 56px 0 24px; border-bottom: 1px solid var(--line); }
+  h2 { font-size: 30px; margin: 0 0 6px; line-height: 1.2; }
+  h2 .n { color: var(--accent); font-family: var(--mono); font-size: 18px; display: block; margin-bottom: 4px; }
+  h3 { font-size: 19px; margin: 28px 0 8px; }
+  p { margin: 10px 0; color: #cdd5e0; }
+  .lead { font-size: 18px; color: var(--text); }
+  code { font-family: var(--mono); font-size: .88em; background: #1b2330; padding: 1px 5px; border-radius: 4px; }
+  .paper { border-left: 3px solid var(--accent); background: #1a1510; padding: 10px 16px; margin: 14px 0; color: #e9d9c3; font-style: italic; border-radius: 0 8px 8px 0; }
+  .paper cite { display: block; font-style: normal; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .tp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 18px; margin: 18px 0; align-items: start; }
+  .tp > div { min-width: 0; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 8px; border-radius: 99px; margin-bottom: 6px; }
+  .tag.t { background: #3a2a12; color: var(--accent); } .tag.p { background: #12263a; color: var(--a); }
+  .code { background: #0a0d12; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .code .file { font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 7px 12px; border-bottom: 1px solid var(--line); background: #10151c; display: flex; justify-content: space-between; }
+  .code pre { tab-size: 4; margin: 0; padding: 12px 14px; overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+  .code pre .hl { background: #f7931a22; display: inline-block; width: 100%; outline: 1px solid #f7931a55; }
+  .k { color: #ff7b72; } .s { color: #a5d6ff; } .c { color: #8b949e; font-style: italic; } .f { color: #d2a8ff; } .num { color: #79c0ff; } .ty { color: #ffa657; }
+  .demo { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 20px 0; }
+  .demo h4 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  button { background: #1d2633; color: var(--text); border: 1px solid var(--line); padding: 7px 14px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; }
+  button:hover { border-color: var(--accent); } button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+  input[type=range] { accent-color: var(--accent); }
+  .caption { min-height: 52px; background: var(--panel2); border-radius: 8px; padding: 10px 14px; margin-top: 12px; font-size: 15px; border: 1px solid var(--line); }
+  .caption b { color: var(--accent); }
+  .stepdots { display: flex; gap: 5px; margin-left: auto; } .stepdots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); } .stepdots i.on { background: var(--accent); }
+  svg text { font-family: system-ui, sans-serif; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .chainblk { background: var(--panel2); border: 2px solid var(--ok); border-radius: 10px; padding: 10px; font-family: var(--mono); font-size: 12px; transition: border-color .3s, background .3s; }
+  .chainblk.broken { border-color: var(--bad); background: #2a1214; }
+  .chainblk input, .chainblk textarea { width: 100%; background: #0a0d12; color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 12px var(--mono); padding: 4px 6px; }
+  .chainrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .chainblk .hash { word-break: break-all; color: var(--muted); }
+  .chainblk .hash.good { color: var(--ok); }
+  .bigstat { font: 700 26px var(--mono); color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+  .pill.y { background: #12361c; color: var(--ok); } .pill.n { background: #3a1416; color: var(--bad); } .pill.m { background: #3a2f12; color: var(--warn); }
+  .msg { transition: transform 1.1s cubic-bezier(.5,0,.3,1), opacity .4s; }
+  .fade { transition: opacity .6s, fill .6s, stroke .6s; }
+  .term { background: #05070a; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font: 13px/1.6 var(--mono); color: #c9d1d9; overflow-x: auto; white-space: pre; }
+  .term .p { color: var(--ok); }
+  .hero { padding-top: 70px; }
+  .hero h2 { font-size: 42px; }
+  .cards3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+  .cards3 > div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .cards3 b { color: var(--accent); }
+  @media (max-width: 1000px) { nav { display: none; } main { margin-left: 0; padding: 0 18px 80px; } .tp, .grid2, .cards3 { grid-template-columns: 1fr; } .chainrow { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<nav>
+  <h1><b>₿</b> mini-btc</h1>
+  <div class="sub">o whitepaper de 2008, em Go, numa rede nossa</div>
+  <a href="#intro"><span>00</span>Visão geral</a>
+  <a href="#tx"><span>01</span>Transações e UTXO</a>
+  <a href="#chain"><span>02</span>Blocos encadeados</a>
+  <a href="#pow"><span>03</span>Proof of Work</a>
+  <a href="#discovery"><span>04</span>Descoberta de peers</a>
+  <a href="#sync"><span>05</span>Handshake e sincronização</a>
+  <a href="#relay"><span>06</span>Propagação</a>
+  <a href="#consensus"><span>07</span>Split-brain e reorg</a>
+  <a href="#miner"><span>08</span>O minerador</a>
+  <a href="#security"><span>09</span>Segurança (§11)</a>
+  <a href="#complexity"><span>10</span>Quão complexo é?</a>
+  <a href="#run"><span>11</span>Rodando com Docker</a>
+  <a href="#future"><span>12</span>Próximos passos</a>
+</nav>
+<main>
+
+<!-- ================================================================ -->
+<section id="intro" class="hero">
+  <h2><span class="n">00 · visão geral</span>Dinheiro eletrônico sem ninguém no meio</h2>
+  <p class="lead">O whitepaper resolve um problema: como pessoas que <b>não confiam umas nas outras</b> concordam sobre <b>quem tem quanto</b>, sem um banco central para arbitrar, e sem que alguém gaste a mesma moeda duas vezes.</p>
+  <div class="paper">"What is needed is an electronic payment system based on cryptographic proof instead of trust, allowing any two willing parties to transact directly with each other without the need for a trusted third party."<cite>Satoshi Nakamoto, Bitcoin: A Peer-to-Peer Electronic Cash System, §1</cite></div>
+  <p>A solução tem seis peças, e o mini-btc implementa todas, de verdade, em Go, numa rede <b>totalmente nossa</b> (gênesis próprio, protocolo próprio, sem contato com a rede Bitcoin real):</p>
+  <div class="cards3">
+    <div><b>1. Assinaturas</b><br>provam que quem gasta é o dono da moeda. <code>internal/core/tx.go</code></div>
+    <div><b>2. Cadeia de blocos com PoW</b><br>torna o histórico caro de reescrever. <code>internal/core/block.go</code>, <code>pow.go</code></div>
+    <div><b>3. Regra do maior trabalho</b><br>todos convergem para a mesma história. <code>internal/core/chain.go</code></div>
+    <div><b>4. Rede P2P</b><br>nós se descobrem e trocam blocos sem servidor central. <code>internal/p2p/</code></div>
+    <div><b>5. Minerador</b><br>processo separado que gasta CPU para produzir blocos. <code>cmd/miner</code></div>
+    <div><b>6. Carteira</b><br>cria chaves e assina transações. <code>cmd/wallet</code>, <code>internal/wallet</code></div>
+  </div>
+  <div class="demo">
+    <h4>arquitetura de um nó</h4>
+    <svg viewBox="0 0 900 250" width="100%">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8d98a8"/></marker></defs>
+      <g font-size="13">
+        <rect x="20" y="20" width="160" height="60" rx="10" fill="#1d2633" stroke="#58a6ff"/><text x="100" y="46" text-anchor="middle" fill="#e7ecf3" font-weight="700">miner</text><text x="100" y="64" text-anchor="middle" fill="#8d98a8" font-size="11">cmd/miner</text>
+        <rect x="20" y="150" width="160" height="60" rx="10" fill="#1d2633" stroke="#58a6ff"/><text x="100" y="176" text-anchor="middle" fill="#e7ecf3" font-weight="700">wallet</text><text x="100" y="194" text-anchor="middle" fill="#8d98a8" font-size="11">cmd/wallet</text>
+        <rect x="260" y="10" width="400" height="230" rx="14" fill="#10151c" stroke="#f7931a" stroke-width="2"/><text x="460" y="34" text-anchor="middle" fill="#f7931a" font-weight="700">node (cmd/node)</text>
+        <rect x="280" y="50" width="110" height="50" rx="8" fill="#1d2633" stroke="#273040"/><text x="335" y="80" text-anchor="middle" fill="#e7ecf3">API HTTP</text>
+        <rect x="410" y="50" width="110" height="50" rx="8" fill="#1d2633" stroke="#273040"/><text x="465" y="72" text-anchor="middle" fill="#e7ecf3">Chain</text><text x="465" y="89" text-anchor="middle" fill="#8d98a8" font-size="11">árvore + UTXO</text>
+        <rect x="540" y="50" width="100" height="50" rx="8" fill="#1d2633" stroke="#273040"/><text x="590" y="80" text-anchor="middle" fill="#e7ecf3">Mempool</text>
+        <rect x="410" y="130" width="230" height="50" rx="8" fill="#1d2633" stroke="#273040"/><text x="525" y="152" text-anchor="middle" fill="#e7ecf3">P2P Server</text><text x="525" y="169" text-anchor="middle" fill="#8d98a8" font-size="11">peers · AddrBook · sync · relay</text>
+        <rect x="280" y="130" width="110" height="50" rx="8" fill="#1d2633" stroke="#273040"/><text x="335" y="152" text-anchor="middle" fill="#e7ecf3">Store</text><text x="335" y="169" text-anchor="middle" fill="#8d98a8" font-size="11">blocks.jsonl</text>
+        <rect x="280" y="196" width="360" height="30" rx="8" fill="#1d2633" stroke="#273040"/><text x="460" y="216" text-anchor="middle" fill="#8d98a8" font-size="12">explorador visual servido em /</text>
+        <rect x="730" y="60" width="150" height="50" rx="10" fill="#1d2633" stroke="#d2a8ff"/><text x="805" y="90" text-anchor="middle" fill="#e7ecf3">outros nós</text>
+        <rect x="730" y="150" width="150" height="50" rx="10" fill="#1d2633" stroke="#d2a8ff"/><text x="805" y="172" text-anchor="middle" fill="#e7ecf3">DNS seed</text><text x="805" y="189" text-anchor="middle" fill="#8d98a8" font-size="11">alias "seed"</text>
+        <path d="M180,50 L280,70" stroke="#8d98a8" marker-end="url(#ar)"/><text x="200" y="45" fill="#8d98a8" font-size="11">template / submit</text>
+        <path d="M180,180 L280,90" stroke="#8d98a8" marker-end="url(#ar)"/><text x="190" y="140" fill="#8d98a8" font-size="11">saldo / tx</text>
+        <path d="M640,150 L730,95" stroke="#8d98a8" marker-end="url(#ar)"/><text x="660" y="112" fill="#8d98a8" font-size="11">TCP :8333</text>
+        <path d="M640,165 L730,175" stroke="#8d98a8" marker-end="url(#ar)"/>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="tx">
+  <h2><span class="n">01 · transações</span>Uma moeda é uma cadeia de assinaturas</h2>
+  <div class="paper">"We define an electronic coin as a chain of digital signatures. Each owner transfers the coin to the next by digitally signing a hash of the previous transaction and the public key of the next owner."<cite>§2 Transactions</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Não existe "conta" nem "saldo" no protocolo. Existem <b>saídas</b> (outputs): "X moedas para o endereço Y". Uma transação <b>consome</b> saídas antigas (entradas) e <b>cria</b> saídas novas. As saídas ainda não gastas formam o <b>UTXO set</b>, e é ele o "estado" da rede.</p>
+      <p>Para gastar uma saída, você revela a chave pública cujo hash é o endereço e assina a transação com a chave privada. Qualquer nó verifica a assinatura sem saber quem você é.</p>
+      <p>O troco volta para você como uma nova saída, porque saídas são gastas <b>inteiras</b>.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>modelo UTXO</span></div><pre data-go>// OutPoint aponta para uma saída específica: (txid, índice).
+type OutPoint struct {
+	TxID  Hash   `json:"txid"`
+	Index uint32 `json:"index"`
+}
+
+type TxIn struct {
+	Prev   OutPoint // qual saída estou gastando
+	PubKey Bytes    // chave pública Ed25519 que prova a posse
+	Sig    Bytes    // assinatura
+}
+
+type TxOut struct {
+	Value   int64  // em satoshis
+	Address string // hex(SHA256(pubkey)[:20])
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>O que é assinado (o <i>sighash</i>) é a transação inteira <b>sem as assinaturas</b>. Assim ninguém pode alterar destino nem valor depois de assinado: mudaria o sighash e a assinatura deixaria de bater.</p>
+      <p><b>Criptografia:</b> usamos SHA-256 duplo (igual ao Bitcoin) e <b>Ed25519</b> da biblioteca padrão do Go no lugar do ECDSA/secp256k1. O formato de endereço, chaves e protocolo é nosso; as <i>primitivas</i> são auditadas, porque implementar curva elíptica "na mão" é a forma mais rápida de criar uma vulnerabilidade.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>verificação</span></div><pre data-go>// SigHash é o que cada entrada assina.
+func (tx *Tx) SigHash() Hash { return DoubleSHA256(tx.serialize(false)) }
+
+func AddressFromPubKey(pub []byte) string {
+	h := sha256.Sum256(pub)
+	return hex.EncodeToString(h[:20])
+}
+
+// VerifyInput confere que a entrada i prova a posse da saída gasta.
+func (tx *Tx) VerifyInput(i int, spent TxOut, sigHash Hash) error {
+	in := tx.Inputs[i]
+	if AddressFromPubKey(in.PubKey) != spent.Address {
+		return fmt.Errorf("chave pública não corresponde ao endereço")
+	}
+	if !ed25519.Verify(in.PubKey, sigHash[:], in.Sig) {
+		return fmt.Errorf("assinatura inválida")
+	}
+	return nil
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>animação · alice paga 3 para bob a partir de uma saída de 5</h4>
+    <svg id="txsvg" viewBox="0 0 900 230" width="100%"></svg>
+    <div class="caption" id="txcap"></div>
+    <div class="ctrl"><button class="primary" data-play="tx">▶ reproduzir</button><button data-step="tx">passo →</button><button data-reset="tx">↺</button><div class="stepdots" id="txdots"></div></div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>O paper aponta o problema que sobra: assinaturas provam a posse, mas <b>não impedem o gasto duplo</b>. Alice pode assinar duas transações gastando a mesma saída e mandar uma para Bob e outra para Carol. Alguém precisa decidir qual veio "primeiro".</p>
+      <div class="paper">"The only way to confirm the absence of a transaction is to be aware of all transactions."<cite>§2</cite></div>
+      <p>Na prática, ao conectar um bloco, cada entrada precisa existir no UTXO set <b>e ainda não ter sido gasta</b>, nem mesmo dentro do próprio bloco.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/utxo.go</span><span>connectBlock</span></div><pre data-go>for j, input := range tx.Inputs {
+	e, ok := lookup(input.Prev)
+	if !ok {
+		return nil, fmt.Errorf("entrada %s inexistente ou já gasta (gasto duplo?)", input.Prev)
+	}
+	if e.Coinbase && height-e.Height < p.CoinbaseMaturity {
+		return nil, fmt.Errorf("gasta coinbase imatura")
+	}
+	if err := tx.VerifyInput(j, e.Out, sigHash); err != nil {
+		return nil, err
+	}
+	in += e.Out.Value
+	spentInBlock[input.Prev] = true
+}
+if in < out { /* não se cria dinheiro do nada */ }
+fees += in - out</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="chain">
+  <h2><span class="n">02 · timestamp server</span>Cada bloco carimba o anterior</h2>
+  <div class="paper">"Each timestamp includes the previous timestamp in its hash, forming a chain, with each additional timestamp reinforcing the ones before it."<cite>§3 Timestamp Server</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Um bloco é um <b>cabeçalho</b> pequeno mais a lista de transações. O cabeçalho contém o hash do bloco anterior; por isso, mudar qualquer bloco antigo muda o hash dele, quebra o <code>prevBlock</code> do seguinte, e assim por diante até a ponta.</p>
+      <p>As transações não entram diretamente no cabeçalho, só a <b>raiz de Merkle</b> delas (§7). Isso deixa o cabeçalho com tamanho fixo (84 bytes aqui) e permite provar que uma tx está num bloco com log₂(n) hashes (SPV, §8).</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/block.go</span><span>cabeçalho</span></div><pre data-go>type BlockHeader struct {
+	Version    uint32
+	PrevBlock  Hash   // encadeia os blocos (§3)
+	MerkleRoot Hash   // resumo de todas as tx (§7)
+	Timestamp  int64
+	Bits       uint32 // target compacto (dificuldade)
+	Nonce      uint32 // o que o minerador varia (§4)
+}
+
+func (h *BlockHeader) Hash() Hash { return DoubleSHA256(h.Serialize()) }
+
+// MerkleRoot no estilo do Bitcoin: duplica o último em níveis ímpares.
+for len(level) > 1 {
+	if len(level)%2 == 1 {
+		level = append(level, level[len(level)-1])
+	}
+	for i := range next {
+		next[i] = DoubleSHA256(level[2*i] ++ level[2*i+1])
+	}
+	level = next
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>interativo · altere os dados de qualquer bloco (SHA-256 real, calculado no seu navegador)</h4>
+    <div class="chainrow" id="chaindemo"></div>
+    <div class="caption" id="chaincap">Todos os blocos estão válidos: o hash começa com <b>000</b> (o "target" desta demo) e cada um aponta para o hash do anterior. Edite o texto de um bloco.</div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="pow">
+  <h2><span class="n">03 · proof of work</span>Um voto por CPU</h2>
+  <div class="paper">"The proof-of-work involves scanning for a value that when hashed, such as with SHA-256, the hash begins with a number of zero bits. [...] Proof-of-work is essentially one-CPU-one-vote."<cite>§4 Proof-of-Work</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>O minerador varia o <code>nonce</code> até que <code>hash(cabeçalho) ≤ target</code>. Como o SHA-256 é imprevisível, não existe atalho: é tentativa e erro. Achar é caro; <b>verificar</b> custa um único hash.</p>
+      <p>Um target com <i>k</i> zeros à esquerda exige em média 2<sup>k</sup> tentativas. Esse número esperado de hashes é o <b>trabalho</b> do bloco, e é ele (e não o número de blocos) que define a "cadeia mais longa".</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/pow.go</span><span>validação + trabalho</span></div><pre data-go>// em Block.CheckSanity:
+target := CompactToBig(b.Header.Bits)
+if HashToBig(b.Hash()).Cmp(target) > 0 {
+	return errors.New("proof-of-work insuficiente: hash > target")
+}
+
+// CalcWork = número esperado de hashes para achar um bloco:
+// 2^256 / (target+1). A "cadeia mais longa" do paper é, na
+// prática, a de maior SOMA de trabalho.
+func CalcWork(bits uint32) *big.Int {
+	target := CompactToBig(bits)
+	denom := new(big.Int).Add(target, big.NewInt(1))
+	return new(big.Int).Div(oneLsh256, denom)
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>interativo · minere no seu navegador</h4>
+    <div class="grid2">
+      <div>
+        <label>zeros hexadecimais exigidos: <b id="zlabel">4</b> (≈ <span id="zexp"></span> tentativas esperadas)</label><br>
+        <input type="range" min="1" max="6" value="4" id="zeros" style="width:100%">
+        <div class="ctrl"><button class="primary" id="minebtn">⛏ minerar</button><button id="stopbtn">parar</button></div>
+        <p class="muted" style="font-size:13px">Cada zero hex a mais = 16× mais trabalho. O Bitcoin real exige ~19 zeros hex (≈ 2<sup>77</sup> hashes por bloco).</p>
+      </div>
+      <div>
+        <div>nonce: <span class="bigstat" id="mnonce">0</span></div>
+        <div>hashes/s: <span id="mrate">-</span></div>
+        <div style="font-family:var(--mono);font-size:12px;word-break:break-all;margin-top:6px" id="mhash">-</div>
+        <div id="mres" style="margin-top:6px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <div class="paper">"To compensate for increasing hardware speed and varying interest in running nodes over time, the proof-of-work difficulty is determined by a moving average targeting an average number of blocks per hour."<cite>§4</cite></div>
+      <p>A cada <code>RetargetInterval</code> blocos, compara-se o tempo real com o esperado e o target é escalado na mesma proporção, limitado a 4× para cima ou para baixo (como no Bitcoin, a cada 2016 blocos). Na nossa rede de laboratório: 10 blocos, alvo de 10 s por bloco.</p>
+      <p>O <b>timestamp</b> de um bloco precisa ser maior que a mediana dos 11 anteriores e no máximo 2 min no futuro, para que ninguém manipule o relógio e baixe a dificuldade.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>nextBits</span></div><pre data-go>func (c *Chain) nextBits(parent *blockNode) uint32 {
+	next := parent.height + 1
+	if next%c.p.RetargetInterval != 0 {
+		return parent.header.Bits // fora da janela: mantém
+	}
+	first := c.ancestor(parent, next-c.p.RetargetInterval)
+	expected := (parent.height - first.height) * spacing
+	actual := parent.header.Timestamp - first.header.Timestamp
+	actual = clamp(actual, expected/4, expected*4)
+	t := CompactToBig(parent.header.Bits)
+	t.Mul(t, big.NewInt(actual))   // blocos rápidos => target menor
+	t.Div(t, big.NewInt(expected)) //                => mais difícil
+	return BigToCompact(min(t, c.p.PowLimit))
+}</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="discovery">
+  <h2><span class="n">04 · descoberta</span>Como um nó novo acha os outros?</h2>
+  <p class="lead">O paper diz apenas que "nós podem sair e entrar na rede à vontade". Ele não explica <b>como</b> um nó acabado de ligar acha alguém. Na implementação real, isso se resolve com três mecanismos, todos presentes aqui:</p>
+  <table>
+    <tr><th>mecanismo</th><th>como funciona</th><th>no mini-btc</th></tr>
+    <tr><td><b>DNS seeds</b></td><td>Um nome DNS (ex.: <code>seed.bitcoin.sipa.be</code>) que responde com IPs de nós ativos. É o único ponto "semi-centralizado", e só serve para o <i>primeiro</i> contato.</td><td>O alias de rede <code>seed</code> do Docker: todos os nós de uma rede o recebem, e o DNS embutido do Docker responde com todos os IPs, exatamente como um seed real.</td></tr>
+    <tr><td><b>Gossip de endereços</b></td><td>Ao conectar, o nó pede <code>getaddr</code> e recebe <code>addr</code> com endereços que o peer conhece. Endereços novos são repassados a 2 peers aleatórios.</td><td><code>onAddr</code> / <code>relayAddrs</code> em <code>internal/p2p/server.go</code></td></tr>
+    <tr><td><b>addnode / peers.dat</b></td><td>Endereços fixos configurados manualmente, e o "caderno" de endereços salvo de execuções anteriores.</td><td>flag <code>-addnode</code>, <code>POST /api/addnode</code>, <code>AddrBook</code></td></tr>
+  </table>
+  <div class="demo">
+    <h4>animação · o nó N entra na rede</h4>
+    <svg id="discsvg" viewBox="0 0 900 330" width="100%"></svg>
+    <div class="caption" id="disccap"></div>
+    <div class="ctrl"><button class="primary" data-play="disc">▶ reproduzir</button><button data-step="disc">passo →</button><button data-reset="disc">↺</button><div class="stepdots" id="discdots"></div></div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Um laço de manutenção roda a cada 2 s: se há menos de 8 conexões de saída, escolhe candidatos no AddrBook (com <b>backoff exponencial</b> para endereços que falharam) e disca. O DNS seed é reconsultado a cada 30 s, e é isso que permite a duas partições se reencontrarem quando a rede volta.</p>
+      <p>Um nó pode receber o <b>próprio IP</b> do seed. O handshake detecta isso por um <code>NodeID</code> aleatório: se o peer tem o mesmo ID que eu, liguei para mim mesmo.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maintainConnections</span></div><pre data-go>func (s *Server) maintainConnections() {
+	// DNS seeds: na primeira vez, se o caderno está vazio ou a cada 30s
+	if needDNS || s.book.Len() == 0 {
+		s.querySeeds() // net.LookupHost("seed") => vários IPs
+	}
+	_, out := s.counts()
+	for _, addr := range s.book.Candidates(alreadyConnected) {
+		if out >= s.cfg.MaxOutbound {
+			break
+		}
+		out++
+		go s.dial(addr)
+	}
+}
+
+// no handshake:
+if v.NodeID == s.nodeID { // meu IP veio do DNS seed
+	s.book.MarkSelf(p.addr)
+	p.Close("conexão consigo mesmo")
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div><span class="tag t">teoria</span><p>No Docker, o "seed" é só um alias de rede. Num deploy real você teria um servidor DNS (como o <code>bitcoin-seeder</code>) que rastreia a rede e responde com nós saudáveis.</p></div>
+    <div><span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>docker-compose.yml</span><span>o DNS seed</span></div><pre>n1:
+  command: ["-name", "n1", "-dnsseed", "seed", ...]
+  networks: { net_a: { aliases: [seed] } }
+n2:
+  command: ["-name", "n2", "-dnsseed", "seed", ...]
+  networks: { net_a: { aliases: [seed] } }
+<span class="c"># $ nslookup seed  =>  172.22.0.2, 172.22.0.3</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="sync">
+  <h2><span class="n">05 · sincronização</span>Baixando a história inteira de quem você não conhece</h2>
+  <p class="lead">Quando você liga um nó pela primeira vez, ele só conhece o bloco gênesis (que vem <i>hardcoded</i> no código). Todo o resto é baixado de peers <b>e validado localmente</b>: um peer mentiroso não consegue te enganar, no máximo te atrasar.</p>
+  <div class="demo">
+    <h4>animação · troca de mensagens entre um nó novo e um peer</h4>
+    <svg id="syncsvg" viewBox="0 0 900 470" width="100%"></svg>
+    <div class="caption" id="synccap"></div>
+    <div class="ctrl"><button class="primary" data-play="sync">▶ reproduzir</button><button data-step="sync">passo →</button><button data-reset="sync">↺</button><div class="stepdots" id="syncdots"></div></div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p><b>Block locator:</b> como dizer a um peer "o que eu tenho" sem mandar milhares de hashes? Mande os 10 últimos e depois dê passos que dobram (−12, −16, −24…), até o gênesis. São O(log n) hashes. O peer acha o primeiro que está na cadeia <i>dele</i>: esse é o ponto de divergência, e ele responde com os 500 hashes seguintes.</p>
+      <p>Isso funciona igual para um nó novo (diverge no gênesis) e para uma partição que se reencontra (diverge no ancestral comum).</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>Locator / BlocksAfter</span></div><pre data-go>func (c *Chain) Locator() []Hash {
+	step := int64(1)
+	for h := c.tip().height; h > 0; h -= step {
+		loc = append(loc, c.active[h].hash)
+		if len(loc) >= 10 {
+			step *= 2 // passos exponenciais
+		}
+	}
+	return append(loc, c.genesis.hash)
+}
+
+func (c *Chain) BlocksAfter(locator []Hash, stop Hash, max int) []Hash {
+	start := int64(1)
+	for _, h := range locator { // 1º hash que está na MINHA cadeia
+		if n := c.index[h]; n != nil && c.isActive(n) {
+			start = n.height + 1
+			break
+		}
+	}
+	// devolve active[start : start+max]
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Quem decide se vale a pena sincronizar? O <code>version</code> e os <code>ping</code> periódicos carregam o <b>trabalho acumulado</b> do peer. Se ele tem mais trabalho que eu, peço blocos. Lotes cheios (500) significam "tem mais": ao receber o último, peço de novo.</p>
+      <p>Um bloco cujo pai não conheço vira <b>órfão</b>: guardo-o à parte e peço ao peer os ancestrais. Quando o pai chega, os órfãos são "adotados" em cascata.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maybeSync / onBlock</span></div><pre data-go>// maybeSync: se o peer tem mais trabalho acumulado, pedimos os blocos.
+func (s *Server) maybeSync(p *Peer) {
+	if p.work.Cmp(s.backend.Tip().Work) > 0 {
+		s.sendGetBlocks(p, false)
+	}
+}
+
+func (s *Server) onBlock(p *Peer, m *Message) {
+	res, err := s.backend.ProcessBlock(msg.Block, p.addr)
+	switch res.Status {
+	case core.StatusOrphan:
+		// pai desconhecido: pedimos o que falta a partir do locator
+		s.sendGetBlocks(p, false)
+	case core.StatusNewTip:
+		s.AnnounceBlock(h, p) // repassa para os outros
+	}
+}</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="relay">
+  <h2><span class="n">06 · propagação</span>Fofoca em vez de broadcast</h2>
+  <div class="paper">"1) New transactions are broadcast to all nodes. 2) Each node collects new transactions into a block. 3) Each node works on finding a difficult proof-of-work for its block. 4) When a node finds a proof-of-work, it broadcasts the block to all nodes. 5) Nodes accept the block only if all transactions in it are valid and not already spent. 6) Nodes express their acceptance of the block by working on creating the next block in the chain, using the hash of the accepted block as the previous hash."<cite>§5 Network</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>"Broadcast para todos" na prática é <b>gossip</b>: cada nó conta só para os vizinhos, que contam para os deles. Para não desperdiçar banda, anuncia-se só o <b>hash</b> (<code>inv</code>); quem não tem, pede o conteúdo (<code>getdata</code>). Cada peer tem um filtro de "já sabe disso" para não repetir.</p>
+      <p>Em poucos saltos a rede inteira fica sabendo: com 8 vizinhos por nó, o alcance cresce exponencialmente.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>announce / onInv</span></div><pre data-go>func (s *Server) announce(it InvItem, except *Peer) {
+	msg := newMessage(MsgInv, InvMsg{[]InvItem{it}})
+	for _, p := range s.Peers() {
+		if p == except || p.knows(it.Hash) {
+			continue // não devolve para quem mandou
+		}
+		p.markKnown(it.Hash)
+		p.Send(msg)
+	}
+}
+
+func (s *Server) onInv(p *Peer, m *Message) {
+	for _, it := range msg.Items {
+		if it.Type == InvBlock && !s.backend.HasBlock(it.Hash) {
+			want = append(want, it)
+		}
+	}
+	p.Send(newMessage(MsgGetData, InvMsg{want}))
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>animação · um bloco novo se espalha pela rede</h4>
+    <svg id="relaysvg" viewBox="0 0 900 300" width="100%"></svg>
+    <div class="caption" id="relaycap"></div>
+    <div class="ctrl"><button class="primary" data-play="relay">▶ reproduzir</button><button data-step="relay">passo →</button><button data-reset="relay">↺</button><div class="stepdots" id="relaydots"></div></div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="consensus">
+  <h2><span class="n">07 · consenso</span>Split-brain: duas redes, duas histórias, uma vence</h2>
+  <div class="paper">"Nodes always consider the longest chain to be the correct one and will keep working on extending it. If two nodes broadcast different versions of the next block simultaneously, some nodes may receive one or the other first. In that case, they work on the first one they received, but save the other branch in case it becomes longer."<cite>§5 Network</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Em redes pequenas é comum a rede se partir: dois grupos que não se enxergam, cada um minerando a sua cadeia a partir de um ancestral comum. Nenhum dos lados está "errado": ambos seguem as regras.</p>
+      <p>Quando as partições se reencontram, cada nó aplica a regra: <b>a cadeia válida com mais trabalho acumulado vence</b>. Os nós do lado perdedor fazem uma <b>reorganização (reorg)</b>:</p>
+      <ol>
+        <li>acham o ancestral comum (o <i>fork point</i>);</li>
+        <li><b>desconectam</b> os blocos do ramo antigo, restaurando o UTXO set com os dados de <i>undo</i>;</li>
+        <li><b>conectam</b> os blocos do ramo novo, validando <b>todas</b> as transações;</li>
+        <li>se algo for inválido, marcam o ramo como inválido e restauram o antigo;</li>
+        <li>as transações do ramo descartado voltam para a <b>mempool</b> (se ainda forem válidas) e são reanunciadas.</li>
+      </ol>
+      <p>"Mais longa" significa mais <b>trabalho</b>, não mais blocos. Um atacante que cria 100 blocos fáceis não vence 10 blocos difíceis. Em caso de <b>empate</b>, cada nó fica com o ramo que viu primeiro.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>activateBestChain / reorganize</span></div><pre data-go>// Enquanto existir um ramo válido com MAIS trabalho que a ponta
+// atual, reorganiza para ele. Empate => fica com o que viu primeiro.
+func (c *Chain) activateBestChain(res *ProcessResult) {
+	for {
+		best := c.bestCandidate()
+		if best == nil || best.chainWork.Cmp(c.tip().chainWork) <= 0 {
+			return
+		}
+		if err := c.reorganize(best, res); err != nil {
+			continue // ramo marcado inválido; tenta o próximo
+		}
+		return
+	}
+}
+
+func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
+	fork := target
+	for !c.isActive(fork) { fork = fork.parent } // 1. ancestral comum
+	for c.tip() != fork {                         // 2. desfaz ramo antigo
+		disconnectBlock(c.utxo, c.undo[t.hash])
+		c.active = c.active[:len(c.active)-1]
+	}
+	for i, n := range attach {                    // 3. aplica ramo novo
+		undo, err := connectBlock(c.utxo, n.block, n.height, c.p)
+		if err != nil {                           // 4. inválido: volta atrás
+			c.markInvalid(n)
+			/* desconecta attach[:i], reconecta detached */
+			return err
+		}
+	}
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>animação · partição, mineração em paralelo, reencontro e reorg</h4>
+    <svg id="splitsvg" viewBox="0 0 900 430" width="100%"></svg>
+    <div class="caption" id="splitcap"></div>
+    <div class="ctrl"><button class="primary" data-play="split">▶ reproduzir</button><button data-step="split">passo →</button><button data-reset="split">↺</button><div class="stepdots" id="splitdots"></div></div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Uma consequência importante: uma transação confirmada no ramo perdedor <b>deixa de estar confirmada</b>. Se ela ainda for válida no ramo vencedor, volta à mempool e será minerada de novo. Se ela gastava a <b>recompensa de um bloco do ramo perdedor</b>, essas moedas simplesmente deixam de existir, e a transação morre junto.</p>
+      <p>É por isso que existe a <b>maturidade de coinbase</b> (100 blocos no Bitcoin, 10 aqui) e por isso que se esperam "N confirmações" antes de considerar um pagamento definitivo.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/mempool.go + internal/node/node.go</span></div><pre data-go>// Update é chamado quando a ponta muda: remove o que foi minerado
+// ou ficou inválido, e devolve à mempool as tx de blocos
+// desconectados numa reorg.
+func (m *Mempool) Update(res *ProcessResult) {
+	for _, b := range res.Disconnected {
+		cands = append(cands, b.Txs[1:]...) // sem a coinbase
+	}
+	cands = append(cands, oldMempool...)
+	m.reset()
+	for _, tx := range cands {
+		m.addLocked(tx) // revalida contra o UTXO novo; inválidas caem
+	}
+}
+
+// no nó: reanuncia, pois a outra partição pode nunca tê-las visto
+for _, db := range res.Disconnected {
+	for _, tx := range db.Txs[1:] {
+		if n.Mempool.Has(tx.ID()) { n.P2P.AnnounceTx(tx.ID(), nil) }
+	}
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Por que guardar uma <b>árvore</b> e não só uma lista? Porque o nó precisa guardar os ramos laterais "caso fiquem mais longos" (palavras do paper). Cada nó da árvore guarda o trabalho acumulado até ele, então comparar ramos é O(1).</p>
+      <p>Transações de um ramo lateral <b>não</b> são validadas na chegada, só quando o ramo é conectado. Elas dependem do UTXO set <i>daquele</i> ramo. Na chegada se valida só o que não depende de estado: PoW, merkle, dificuldade e timestamp.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>blockNode / acceptBlock</span></div><pre data-go>type blockNode struct {
+	hash      Hash
+	height    int64
+	chainWork *big.Int // soma do trabalho do gênesis até aqui
+	parent    *blockNode
+	children  []*blockNode
+	invalid   bool
+}
+
+// acceptBlock: adiciona à árvore SEM mexer no UTXO set
+n := &blockNode{
+	parent:    parent,
+	height:    parent.height + 1,
+	chainWork: new(big.Int).Add(parent.chainWork, CalcWork(b.Header.Bits)),
+}
+c.index[hash] = n</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="miner">
+  <h2><span class="n">08 · o minerador</span>Separado do nó, como na vida real</h2>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>O nó <b>valida</b>; o minerador <b>produz</b>. No Bitcoin real, ASICs e pools falam com um nó via <code>getblocktemplate</code> / <code>submitblock</code>. Aqui é igual:</p>
+      <ol>
+        <li>pede um template (ponta atual, altura, bits, transações da mempool com taxas);</li>
+        <li>escolhe as tx (maior taxa por byte primeiro) e monta a <b>coinbase</b>: subsídio + taxas para a <i>sua</i> carteira;</li>
+        <li>calcula a raiz de Merkle e testa nonces em várias threads;</li>
+        <li>se a ponta da rede mudar no meio, abandona: o trabalho ficou obsoleto;</li>
+        <li>ao achar, entrega ao nó, que valida e propaga pela rede.</li>
+      </ol>
+      <p>A <b>coinbase</b> é a única transação que cria moeda (§6, "Incentive"). Ela leva a altura do bloco nos dados (como o BIP34), então nunca há duas coinbases com o mesmo txid. O <code>extraNonce</code> muda o merkle root quando os 2³² nonces se esgotam.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>cmd/miner/main.go</span><span>assemble + mine</span></div><pre data-go>func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
+	for _, tt := range t.Txs { // já vêm ordenadas por taxa/byte
+		txs = append(txs, tt.Tx)
+		fees += tt.Fee
+	}
+	cb := core.NewCoinbase(t.Height, extraNonce,
+		[]core.TxOut{{Value: t.Subsidy + fees, Address: payTo}})
+	b := &core.Block{Txs: append([]*core.Tx{cb}, txs...)}
+	b.Header = core.BlockHeader{PrevBlock: t.PrevHash,
+		MerkleRoot: core.MerkleRoot(b.Txs), Timestamp: t.CurTime, Bits: t.Bits}
+	return b
+}
+
+// cada thread testa nonce = start, start+T, start+2T, ...
+for nonce := uint64(start); nonce <= 0xffffffff; nonce += threads {
+	binary.BigEndian.PutUint32(buf[core.NonceOffset:], uint32(nonce))
+	if core.MeetsTarget(core.DoubleSHA256(buf), &target) {
+		result.CompareAndSwap(0, nonce|1<<32) // achou!
+		stop.Store(true)
+	}
+	if stop.Load() { return } // a ponta mudou: recomeça
+}</pre></div>
+    </div>
+  </div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>A carteira é o outro lado: cria pares de chaves, escolhe UTXOs suficientes, cria a saída para o destino e o <b>troco</b> de volta para si, e assina. O minerador pode pagar para várias carteiras em revezamento (<code>-payout alice,carol</code>), assim você simula vários participantes.</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>internal/wallet/wallet.go</span><span>BuildTx</span></div><pre data-go>for _, u := range utxos { // maiores primeiro
+	if got >= need { break }
+	if !u.Mature { continue } // coinbase precisa amadurecer
+	tx.Inputs = append(tx.Inputs, core.TxIn{Prev: u.OutPoint, PubKey: pub})
+	got += u.Value
+}
+tx.Outputs = append(tx.Outputs, core.TxOut{Value: amount, Address: to})
+if change := got - need; change > 0 { // troco
+	tx.Outputs = append(tx.Outputs, core.TxOut{Value: change, Address: w.Address})
+}
+sh := tx.SigHash()
+for i := range tx.Inputs {
+	tx.Inputs[i].Sig = ed25519.Sign(priv, sh[:])
+}</pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="security">
+  <h2><span class="n">09 · segurança</span>Quanto custa reescrever a história?</h2>
+  <div class="paper">"The race between the honest chain and an attacker chain can be characterized as a Binomial Random Walk. [...] the probability drops exponentially as the number of blocks the attacker has to catch up with increases."<cite>§11 Calculations</cite></div>
+  <div class="tp">
+    <div>
+      <span class="tag t">teoria</span>
+      <p>Um atacante com fração <i>q</i> do poder computacional quer desfazer um pagamento que já tem <i>z</i> confirmações. Ele precisa minerar, em segredo, um ramo com mais trabalho que o honesto, ou seja, ganhar uma corrida em que começa <i>z</i> blocos atrás.</p>
+      <p>O paper deriva a probabilidade com uma distribuição de Poisson. Com <i>q</i> &lt; 50% ela cai exponencialmente em <i>z</i>. Com <i>q</i> ≥ 50% o atacante sempre vence: é o famoso "ataque de 51%".</p>
+    </div>
+    <div>
+      <span class="tag p">prática</span>
+      <div class="code"><div class="file"><span>fórmula do §11 (aqui em JS, rodando nesta página)</span></div><pre data-go>function attackerSuccess(q, z) {
+	const p = 1 - q, lambda = z * (q / p)
+	let sum = 1
+	for (let k = 0; k <= z; k++) {
+		let poisson = Math.exp(-lambda)
+		for (let i = 1; i <= k; i++) poisson *= lambda / i
+		sum -= poisson * (1 - Math.pow(q / p, z - k))
+	}
+	return sum
+}</pre></div>
+    </div>
+  </div>
+  <div class="demo">
+    <h4>interativo · calculadora do §11</h4>
+    <label>poder do atacante q = <b id="qlabel">10%</b></label>
+    <input type="range" id="qslider" min="1" max="55" value="10" style="width:100%">
+    <svg id="attacksvg" viewBox="0 0 900 240" width="100%"></svg>
+    <div class="caption" id="attackcap"></div>
+  </div>
+</section>
+
+<!-- ================================================================ -->
+<section id="complexity">
+  <h2><span class="n">10 · complexidade</span>Quão difícil é isso, de verdade?</h2>
+  <p class="lead">O projeto inteiro (nó, rede, minerador, carteira) tem ~3.800 linhas de Go comentadas. O Bitcoin Core tem centenas de milhares. A diferença não está na ideia, que é pequena e elegante, e sim em <b>robustez adversarial</b>: cada linha a mais existe porque alguém, em algum momento, tentou quebrar a rede.</p>
+  <table>
+    <tr><th>aspecto</th><th>mini-btc</th><th>Bitcoin Core</th></tr>
+    <tr><td>Transações</td><td><span class="pill y">sim</span> UTXO, Ed25519, SIGHASH_ALL</td><td>Script (linguagem de pilha), P2PKH/P2SH/SegWit/Taproot, multisig, timelocks, sighash flags</td></tr>
+    <tr><td>Blocos / PoW / dificuldade</td><td><span class="pill y">sim</span> mesmo algoritmo, parâmetros de laboratório</td><td>idem, + limite em peso (weight), SegWit commitment, BIP34/65/66...</td></tr>
+    <tr><td>Fork choice (maior trabalho), reorg, órfãos</td><td><span class="pill y">sim</span></td><td>idem, + checkpoints históricos, <code>assumevalid</code>, proteção contra reorgs profundas na rede</td></tr>
+    <tr><td>Descoberta de peers</td><td><span class="pill y">sim</span> DNS seed, addr gossip, addnode</td><td>+ buckets "new/tried" anti-eclipse, feelers, Tor/I2P, ASMap</td></tr>
+    <tr><td>Sincronização</td><td><span class="pill m">parcial</span> blocks-first (getblocks/inv/getdata), como em 2009</td><td>headers-first, download paralelo de vários peers, compact blocks (BIP152)</td></tr>
+    <tr><td>Proteção contra DoS</td><td><span class="pill m">básica</span> limites de tamanho, timeouts</td><td>pontuação de mau comportamento, banimento, limites de órfãos/mempool por peer, eviction</td></tr>
+    <tr><td>Armazenamento</td><td><span class="pill m">simples</span> JSONL append-only + UTXO em memória</td><td>blk*.dat + rev*.dat (undo) + LevelDB para o UTXO (chainstate), pruning</td></tr>
+    <tr><td>Mempool</td><td><span class="pill m">simples</span> sem cadeias não confirmadas</td><td>CPFP, RBF, pacotes, estimativa de taxa, limites de ancestrais</td></tr>
+    <tr><td>Formato de fio</td><td>JSON por linha (legível!)</td><td>binário com magic bytes, checksum, v2 criptografado (BIP324)</td></tr>
+  </table>
+  <h3>Custos assintóticos</h3>
+  <table>
+    <tr><th>operação</th><th>custo</th><th>comentário</th></tr>
+    <tr><td>Validar um bloco</td><td>O(tx + entradas)</td><td>uma verificação de assinatura por entrada, que é o gargalo real</td></tr>
+    <tr><td>Achar um bloco (mineração)</td><td>O(2<sup>k</sup>) hashes</td><td>proposital: é o "custo" que protege a rede</td></tr>
+    <tr><td>Reorg de profundidade d</td><td>O(d · tx)</td><td>graças aos dados de undo, não precisa reprocessar desde o gênesis</td></tr>
+    <tr><td>Block locator</td><td>O(log n) hashes</td><td>acha o ponto de divergência entre dois nós</td></tr>
+    <tr><td>Propagação</td><td>O(log n) saltos</td><td>gossip com grau ~8</td></tr>
+    <tr><td>Nó novo (IBD)</td><td>O(tamanho da cadeia)</td><td>baixa e valida tudo; não confia em ninguém</td></tr>
+  </table>
+  <h3>Simplificações deliberadas (e onde o mini-btc mente um pouco)</h3>
+  <ul>
+    <li><code>bestCandidate</code> percorre a árvore inteira (O(n)); o Core mantém um conjunto ordenado de candidatos.</li>
+    <li>Hash interpretado como big-endian (o Bitcoin usa little-endian e mostra os bytes invertidos).</li>
+    <li>Limite de bloco por número de transações em vez de bytes/weight.</li>
+    <li>Sem verificação de <i>locktime</i>, scripts ou multi-assinatura: uma saída = um endereço.</li>
+  </ul>
+</section>
+
+<!-- ================================================================ -->
+<section id="run">
+  <h2><span class="n">11 · na prática</span>Rodando o split-brain na sua máquina</h2>
+  <div class="term"><span class="p">$</span> docker compose up -d --build        <span class="c"># ilha A (n1,n2,miner-a) e ilha B (n3,n4,miner-b), isoladas</span>
+<span class="p">$</span> ./scripts/status.sh                 <span class="c"># mesma altura, pontas DIFERENTES</span>
+ n1  altura=  58  ponta=0000003af1c2  peers=1 ...
+ n3  altura=  61  ponta=000000915b0e  peers=1 ...
+<span class="p">$</span> open http://localhost:18081         <span class="c"># explorador ao vivo</span>
+<span class="p">$</span> ./scripts/merge.sh                  <span class="c"># liga n2 à rede B</span>
+  t=2s pontas distintas: 2
+  t=4s pontas distintas: 1             <span class="c"># reorg! todos na cadeia com mais trabalho</span>
+<span class="p">$</span> docker compose logs n1 | grep REORG
+[n1] [reorg] REORG! 23 bloco(s) desconectado(s), 25 conectado(s) ...
+<span class="p">$</span> docker compose --profile late up -d n5   <span class="c"># nó novo: descobre pelo seed e baixa tudo</span>
+<span class="p">$</span> docker compose run --rm wallet new zoe
+<span class="p">$</span> docker compose run --rm wallet send -from alice -to zoe -amount 12.5</div>
+</section>
+
+<!-- ================================================================ -->
+<section id="future">
+  <h2><span class="n">12 · futuro</span>Para onde dá para levar isso</h2>
+  <p>O detalhamento está em <code>docs/FUTURO.md</code>. Resumo:</p>
+  <table>
+    <tr><th>evolução</th><th>o que muda no núcleo</th><th>impacto no uso</th></tr>
+    <tr><td><b>Proof of Stake</b></td><td>Troca-se "quem achou o nonce" por "quem foi sorteado proporcionalmente ao stake". O fork choice deixa de ser "mais trabalho" e passa a ser LMD-GHOST + finalidade (Casper FFG). Surgem slashing, validadores e épocas.</td><td>sem mineração nem gasto de energia; finalidade em minutos; o novo problema é a "nothing at stake" e o bootstrapping subjetivo (weak subjectivity)</td></tr>
+    <tr><td><b>Smart contracts</b></td><td>Saídas passam a carregar <b>código</b> (ou o modelo vira contas + estado, como no Ethereum). É preciso uma VM determinística, medição de custo (gas) e uma raiz de estado no cabeçalho.</td><td>tokens, DEX, multisig e escrow programáveis; validar um bloco passa a significar <i>executar</i> programas</td></tr>
+    <tr><td><b>Lightning (camada 2)</b></td><td>Pede scripts com multisig 2-de-2, timelocks (CLTV/CSV) e hashlocks (HTLC). Os canais vivem fora da cadeia; ela só vê abertura e fechamento.</td><td>pagamentos instantâneos e quase gratuitos; a cadeia vira um "tribunal" de última instância</td></tr>
+  </table>
+</section>
+</main>
+
+<script>
+// ======================================================================
+// Realce de sintaxe minimalista para os trechos Go
+// ======================================================================
+const KW = /\b(func|return|if|else|for|range|type|struct|var|const|break|continue|switch|case|go|defer|nil|true|false|package|import|let|function|new)\b/g;
+document.querySelectorAll('pre[data-go]').forEach(pre => {
+  const src = pre.textContent;
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const out = src.split('\n').map(line => {
+    let code = line, comment = '';
+    const ci = line.indexOf('//');
+    if (ci >= 0) { code = line.slice(0, ci); comment = line.slice(ci); }
+    let h = esc(code)
+      .replace(/("[^"]*"|`[^`]*`)/g, '<span class="s">$1</span>')
+      .replace(KW, '<span class="k">$1</span>')
+      .replace(/\b([A-Z][A-Za-z0-9]*)(?=[\s{(\[,)*])/g, '<span class="ty">$1</span>')
+      .replace(/\b(\d+)\b/g, '<span class="num">$1</span>');
+    return h + (comment ? `<span class="c">${esc(comment)}</span>` : '');
+  });
+  pre.innerHTML = out.join('\n');
+});
+
+// ======================================================================
+// SHA-256 síncrono (para as demos de cadeia e mineração)
+// ======================================================================
+const K256 = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function sha256(bytes) {
+  const l = bytes.length, nb = ((l + 9 + 63) >> 6) << 6, m = new Uint8Array(nb);
+  m.set(bytes); m[l] = 0x80;
+  const dv = new DataView(m.buffer); dv.setUint32(nb - 4, l * 8); dv.setUint32(nb - 8, Math.floor(l / 0x20000000));
+  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+  const w = new Uint32Array(64);
+  for (let o = 0; o < nb; o += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i-15], b = w[i-2];
+      const s0 = ((a>>>7)|(a<<25)) ^ ((a>>>18)|(a<<14)) ^ (a>>>3);
+      const s1 = ((b>>>17)|(b<<15)) ^ ((b>>>19)|(b<<13)) ^ (b>>>10);
+      w[i] = (w[i-16] + s0 + w[i-7] + s1) | 0;
+    }
+    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
+      const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h=g; g=f; f=e; e=(d+t1)|0; d=c; c=b; b=a; a=(t1+t2)|0;
+    }
+    h0=(h0+a)|0; h1=(h1+b)|0; h2=(h2+c)|0; h3=(h3+d)|0; h4=(h4+e)|0; h5=(h5+f)|0; h6=(h6+g)|0; h7=(h7+h)|0;
+  }
+  const out = new Uint8Array(32), odv = new DataView(out.buffer);
+  [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, i) => odv.setUint32(i * 4, v));
+  return out;
+}
+const enc = new TextEncoder();
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+const dsha = s => hex(sha256(sha256(enc.encode(s))));
+
+// ======================================================================
+// Demo: cadeia adulterável
+// ======================================================================
+const ZEROS = '000';
+const chainBlocks = [
+  { data: 'gênesis: The Times 03/Jan/2009' },
+  { data: 'alice → bob: 3' },
+  { data: 'bob → carol: 1' },
+  { data: 'carol → dave: 0.5' },
+];
+function mineDemoBlock(i) {
+  const prev = i === 0 ? '0'.repeat(64) : chainBlocks[i - 1].hash;
+  let n = 0, h;
+  do { h = dsha(prev + chainBlocks[i].data + n); n++; } while (!h.startsWith(ZEROS));
+  chainBlocks[i].nonce = n - 1; chainBlocks[i].hash = h; chainBlocks[i].prev = prev;
+}
+function renderChain() {
+  const el = document.getElementById('chaindemo');
+  let broken = false, firstBroken = -1;
+  el.innerHTML = chainBlocks.map((b, i) => {
+    const prev = i === 0 ? '0'.repeat(64) : chainBlocks[i - 1].hash;
+    const h = dsha(prev + b.data + b.nonce);
+    b.currentHash = h;
+    const ok = h.startsWith(ZEROS) && prev === b.prev;
+    if (!ok && firstBroken < 0) firstBroken = i;
+    broken = broken || !ok;
+    return `<div class="chainblk ${ok ? '' : 'broken'}">
+      <div><b>bloco #${i}</b></div>
+      <div class="muted">anterior: ${prev.slice(0, 14)}…</div>
+      <textarea rows="2" data-i="${i}">${b.data}</textarea>
+      <div>nonce: ${b.nonce}</div>
+      <div class="hash ${ok ? 'good' : ''}">hash: ${h.slice(0, 24)}…</div>
+      <button data-mine="${i}" style="margin-top:6px;font-size:12px">⛏ reminerar</button></div>`;
+  }).join('');
+  el.querySelectorAll('textarea').forEach(t => t.oninput = () => { chainBlocks[t.dataset.i].data = t.value; renderChainKeepFocus(t.dataset.i, t.selectionStart); });
+  el.querySelectorAll('[data-mine]').forEach(btn => btn.onclick = () => {
+    const i = +btn.dataset.mine; mineDemoBlock(i); renderChain();
+  });
+  document.getElementById('chaincap').innerHTML = broken
+    ? `O bloco <b>#${firstBroken}</b> ficou inválido: o hash mudou e não começa mais com <b>${ZEROS}</b>, ou não bate com o "anterior" gravado. Para "consertar" é preciso <b>reminerar este bloco e todos os seguintes</b>, mais rápido que a rede honesta continua minerando. Esse é o custo de reescrever a história.`
+    : `Todos os blocos estão válidos: o hash começa com <b>${ZEROS}</b> e cada um aponta para o hash do anterior. Edite o texto de um bloco.`;
+}
+function renderChainKeepFocus(i, pos) {
+  renderChain();
+  const t = document.querySelector(`#chaindemo textarea[data-i="${i}"]`);
+  t.focus(); t.setSelectionRange(pos, pos);
+}
+chainBlocks.forEach((_, i) => mineDemoBlock(i));
+renderChain();
+
+// ======================================================================
+// Demo: mineração no navegador
+// ======================================================================
+let mining = false;
+const zs = document.getElementById('zeros');
+const updZ = () => { document.getElementById('zlabel').textContent = zs.value; document.getElementById('zexp').textContent = (16 ** zs.value).toLocaleString('pt-BR'); };
+zs.oninput = updZ; updZ();
+document.getElementById('minebtn').onclick = () => {
+  if (mining) return;
+  mining = true;
+  const target = '0'.repeat(+zs.value);
+  const header = 'prev=00000a1b|merkle=7f3e|time=' + Date.now() + '|nonce=';
+  let nonce = 0; const t0 = performance.now();
+  document.getElementById('mres').innerHTML = '';
+  const step = () => {
+    if (!mining) return;
+    for (let i = 0; i < 4000; i++, nonce++) {
+      const h = dsha(header + nonce);
+      if (h.startsWith(target)) {
+        mining = false;
+        const dt = (performance.now() - t0) / 1000;
+        document.getElementById('mnonce').textContent = nonce.toLocaleString('pt-BR');
+        document.getElementById('mhash').innerHTML = `<span style="color:var(--ok)">${h}</span>`;
+        document.getElementById('mres').innerHTML = `<span class="pill y">bloco encontrado</span> em ${dt.toFixed(2)} s e ${(nonce + 1).toLocaleString('pt-BR')} tentativas. Verificar custa 1 hash.`;
+        return;
+      }
+      if (i === 0) document.getElementById('mhash').textContent = h;
+    }
+    document.getElementById('mnonce').textContent = nonce.toLocaleString('pt-BR');
+    document.getElementById('mrate').textContent = Math.round(nonce / ((performance.now() - t0) / 1000)).toLocaleString('pt-BR');
+    requestAnimationFrame(step);
+  };
+  step();
+};
+document.getElementById('stopbtn').onclick = () => { mining = false; };
+
+// ======================================================================
+// Mini-motor de animação por passos (SVG declarativo + transições CSS)
+// ======================================================================
+const NS = 'http://www.w3.org/2000/svg';
+class Scene {
+  constructor(id, steps, opts = {}) {
+    this.svg = document.getElementById(id + 'svg');
+    this.cap = document.getElementById(id + 'cap');
+    this.dots = document.getElementById(id + 'dots');
+    this.steps = steps; this.i = 0; this.timer = null; this.els = new Map(); this.opts = opts;
+    this.dots.innerHTML = steps.map(() => '<i></i>').join('');
+    this.render();
+  }
+  el(key, tag, attrs, text) { // cria ou atualiza um elemento identificado por key
+    let e = this.els.get(key);
+    if (!e) {
+      e = document.createElementNS(NS, tag);
+      e.classList.add('fade');
+      if (attrs.from) { for (const [k, v] of Object.entries(attrs.from)) e.setAttribute(k, v); }
+      this.svg.appendChild(e); this.els.set(key, e);
+      if (attrs.from) { e.getBoundingClientRect(); }
+    }
+    e.dataset.live = '1';
+    for (const [k, v] of Object.entries(attrs)) if (k !== 'from') e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  packet(key, x1, y1, x2, y2, color, label) { // mensagem viajando de (x1,y1) até (x2,y2)
+    const g = this.els.get(key);
+    if (g) { g.dataset.live = '1'; return; }
+    const ng = document.createElementNS(NS, 'g');
+    ng.classList.add('msg');
+    ng.innerHTML = `<rect x="-34" y="-11" width="68" height="22" rx="11" fill="${color}"/><text text-anchor="middle" y="4" font-size="11" font-weight="700" fill="#000">${label}</text>`;
+    ng.style.transform = `translate(${x1}px, ${y1}px)`;
+    this.svg.appendChild(ng); this.els.set(key, ng); ng.dataset.live = '1';
+    requestAnimationFrame(() => requestAnimationFrame(() => { ng.style.transform = `translate(${x2}px, ${y2}px)`; }));
+  }
+  render() {
+    for (const e of this.els.values()) e.dataset.live = '';
+    const s = this.steps[this.i];
+    s.draw(this);
+    for (const [k, e] of this.els) if (!e.dataset.live) { e.remove(); this.els.delete(k); }
+    this.cap.innerHTML = `<b>${this.i + 1}/${this.steps.length}.</b> ${s.text}`;
+    [...this.dots.children].forEach((d, j) => d.classList.toggle('on', j <= this.i));
+  }
+  next() { if (this.i < this.steps.length - 1) { this.i++; this.render(); return true; } return false; }
+  reset() { this.stop(); this.i = 0; for (const e of this.els.values()) e.remove(); this.els.clear(); this.render(); }
+  play() {
+    if (this.timer) return this.stop();
+    if (this.i === this.steps.length - 1) this.reset();
+    this.timer = setInterval(() => { if (!this.next()) this.stop(); }, this.opts.delay || 2600);
+  }
+  stop() { clearInterval(this.timer); this.timer = null; }
+}
+const scenes = {};
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.play) scenes[t.dataset.play].play();
+  if (t.dataset.step) { scenes[t.dataset.step].stop(); scenes[t.dataset.step].next(); }
+  if (t.dataset.reset) scenes[t.dataset.reset].reset();
+});
+function box(s, key, x, y, w, h, fill, stroke, label, sub) {
+  s.el(key + ':r', 'rect', { x, y, width: w, height: h, rx: 10, fill, stroke, 'stroke-width': 2 });
+  s.el(key + ':t', 'text', { x: x + w / 2, y: y + (sub ? h / 2 - 2 : h / 2 + 5), 'text-anchor': 'middle', fill: '#e7ecf3', 'font-weight': 700, 'font-size': 14 }, label);
+  if (sub) s.el(key + ':s', 'text', { x: x + w / 2, y: y + h / 2 + 15, 'text-anchor': 'middle', fill: '#8d98a8', 'font-size': 11 }, sub);
+}
+function line(s, key, x1, y1, x2, y2, color = '#5b6678', dash = '', width = 2) {
+  s.el(key, 'line', { x1, y1, x2, y2, stroke: color, 'stroke-width': width, 'stroke-dasharray': dash });
+}
+function label(s, key, x, y, txt, color = '#8d98a8', size = 12, anchor = 'middle') {
+  s.el(key, 'text', { x, y, fill: color, 'font-size': size, 'text-anchor': anchor }, txt);
+}
+
+// ---------------- cena: transação ----------------
+scenes.tx = new Scene('tx', [
+  { text: 'Alice tem uma <b>saída não gasta (UTXO)</b> de 5 moedas, criada por uma transação anterior. Ela está no UTXO set de todos os nós.',
+    draw: s => { box(s, 'u0', 40, 80, 190, 70, '#1d2633', '#58a6ff', 'UTXO 5.0', 'dono: alice'); } },
+  { text: 'Alice monta uma transação: a <b>entrada</b> aponta para essa saída (txid:índice), e há duas <b>saídas</b>, 3 para Bob e 1.99 de troco para ela mesma. A diferença (0.01) é a <b>taxa</b> do minerador.',
+    draw: s => { box(s, 'u0', 40, 80, 190, 70, '#1d2633', '#58a6ff', 'UTXO 5.0', 'dono: alice');
+      box(s, 'tx', 330, 50, 220, 130, '#10151c', '#f7931a', 'transação', 'entradas ⇒ saídas');
+      line(s, 'l1', 230, 115, 330, 115, '#f7931a');
+      box(s, 'o1', 650, 40, 200, 60, '#1d2633', '#3fb950', '3.0 → bob');
+      box(s, 'o2', 650, 130, 200, 60, '#1d2633', '#3fb950', '1.99 → alice', 'troco');
+      line(s, 'l2', 550, 100, 650, 70, '#3fb950'); line(s, 'l3', 550, 140, 650, 160, '#3fb950');
+      label(s, 'fee', 600, 215, 'taxa = 5.0 − 3.0 − 1.99 = 0.01', '#d29922', 13); } },
+  { text: 'Alice calcula o <b>SigHash</b> (hash da tx sem assinaturas) e assina com a chave privada. A entrada leva a <b>chave pública</b> e a <b>assinatura</b>.',
+    draw: s => { scenes.tx.steps[1].draw(s);
+      s.el('sig:r', 'rect', { x: 345, y: 140, width: 190, height: 30, rx: 6, fill: '#3a2a12', stroke: '#f7931a' });
+      label(s, 'sig:t', 440, 160, '✍ ed25519.Sign(priv, sighash)', '#f7931a', 12); } },
+  { text: 'Cada nó verifica: <b>hash(pubkey) == endereço</b> da saída gasta? A assinatura confere? A saída ainda existe no UTXO set? Entradas ≥ saídas? Se sim, a tx vai para a <b>mempool</b>.',
+    draw: s => { scenes.tx.steps[2].draw(s);
+      label(s, 'ok', 440, 30, '✔ assinatura válida · ✔ UTXO existe · ✔ 5.0 ≥ 4.99', '#3fb950', 13); } },
+  { text: 'Quando um minerador inclui a tx num bloco, a saída de 5 é <b>removida</b> do UTXO set e as duas novas são <b>adicionadas</b>. Essa saída nunca mais pode ser gasta: tentar de novo é gasto duplo.',
+    draw: s => { box(s, 'u0', 40, 80, 190, 70, '#2a1214', '#f85149', 'UTXO 5.0', 'GASTA');
+      box(s, 'o1', 650, 40, 200, 60, '#12361c', '#3fb950', '3.0 → bob', 'novo UTXO');
+      box(s, 'o2', 650, 130, 200, 60, '#12361c', '#3fb950', '1.99 → alice', 'novo UTXO');
+      box(s, 'tx', 330, 50, 220, 130, '#10151c', '#3fb950', 'tx confirmada', 'no bloco #1042');
+      line(s, 'l1', 230, 115, 330, 115, '#f85149', '6 4'); line(s, 'l2', 550, 100, 650, 70, '#3fb950'); line(s, 'l3', 550, 140, 650, 160, '#3fb950'); } },
+]);
+
+// ---------------- cena: descoberta ----------------
+const peersPos = { A: [520, 70], B: [720, 110], C: [760, 250], D: [560, 280], E: [420, 190] };
+function drawNet(s, known = [], conns = [], extra = {}) {
+  box(s, 'dns', 40, 40, 150, 56, '#1d2633', '#d2a8ff', 'DNS seed', '"seed"');
+  for (const [k, [x, y]] of Object.entries(peersPos)) {
+    s.el('p' + k, 'circle', { cx: x, cy: y, r: 22, fill: '#1d2633', stroke: '#58a6ff', 'stroke-width': 2 });
+    label(s, 'pl' + k, x, y + 5, k, '#e7ecf3', 14);
+  }
+  [['A','B'],['B','C'],['C','D'],['D','E'],['E','A'],['A','C']].forEach(([a, b]) => line(s, 'e' + a + b, ...peersPos[a], ...peersPos[b], '#273040'));
+  s.el('N', 'circle', { cx: 200, cy: 230, r: 26, fill: '#3a2a12', stroke: '#f7931a', 'stroke-width': 3 });
+  label(s, 'Nl', 200, 235, 'N', '#f7931a', 16);
+  label(s, 'book', 200, 290, 'AddrBook: ' + (known.length ? known.join(', ') : '(vazio)'), '#e7ecf3', 13);
+  conns.forEach(k => line(s, 'c' + k, 200, 230, ...peersPos[k], '#f7931a', '', 3));
+}
+scenes.disc = new Scene('disc', [
+  { text: 'O nó <b>N</b> acabou de ligar. Ele só conhece o <b>bloco gênesis</b> (hardcoded) e o <b>nome</b> do DNS seed. Seu caderno de endereços está vazio.', draw: s => drawNet(s) },
+  { text: 'N faz <code>net.LookupHost("seed")</code>. O DNS responde com vários IPs: no Docker, todos os containers com o alias <code>seed</code>.',
+    draw: s => { drawNet(s); s.packet('q1', 200, 200, 115, 100, '#d2a8ff', 'lookup'); } },
+  { text: 'Resposta: <b>A</b> e <b>E</b>. Eles entram no AddrBook (fonte: <code>dns:seed</code>).',
+    draw: s => { drawNet(s, ['A', 'E']); s.packet('r1', 115, 100, 200, 200, '#d2a8ff', 'A, E'); } },
+  { text: 'N disca para A e E (TCP), troca <code>version</code>/<code>verack</code> e confere: mesma rede? mesmo gênesis? Não sou eu mesmo (NodeID)?',
+    draw: s => { drawNet(s, ['A', 'E'], ['A', 'E']); s.packet('v1', 200, 230, 520, 70, '#f7931a', 'version'); s.packet('v2', 200, 230, 420, 190, '#f7931a', 'version'); } },
+  { text: 'Após o handshake, N envia <code>getaddr</code>. A responde com os endereços que conhece: <b>B, C, D</b>. N aprendeu a rede inteira com um único contato.',
+    draw: s => { drawNet(s, ['A', 'E', 'B', 'C', 'D'], ['A', 'E']); s.packet('a1', 520, 70, 200, 230, '#58a6ff', 'addr B,C,D'); } },
+  { text: 'O laço de manutenção vê que N tem menos de 8 conexões de saída e disca os novos candidatos. Agora N está bem conectado, e <b>A repassa o endereço de N</b> a 2 vizinhos aleatórios (gossip): em breve todos sabem que N existe.',
+    draw: s => { drawNet(s, ['A', 'E', 'B', 'C', 'D'], ['A', 'E', 'B', 'D']); s.packet('g1', 520, 70, 720, 110, '#3fb950', 'addr N'); s.packet('g2', 520, 70, 760, 250, '#3fb950', 'addr N'); } },
+]);
+
+// ---------------- cena: sincronização ----------------
+const SY = { L: 200, R: 700 };
+function lifelines(s) {
+  box(s, 'ln', SY.L - 90, 10, 180, 50, '#3a2a12', '#f7931a', 'nó novo', 'altura 0');
+  box(s, 'rn', SY.R - 90, 10, 180, 50, '#1d2633', '#58a6ff', 'peer', 'altura 1200');
+  line(s, 'll', SY.L, 60, SY.L, 460, '#273040', '4 4'); line(s, 'rl', SY.R, 60, SY.R, 460, '#273040', '4 4');
+}
+const syncMsgs = [
+  ['→', 'version', 'altura 0, trabalho W₀, gênesis 35db…', '#f7931a'],
+  ['←', 'version + verack', 'altura 1200, trabalho W₁ > W₀', '#58a6ff'],
+  ['→', 'verack + getaddr', '', '#f7931a'],
+  ['→', 'getblocks', 'locator = [gênesis]', '#f7931a'],
+  ['←', 'inv ×500', 'hashes dos blocos 1..500', '#58a6ff'],
+  ['→', 'getdata ×500', 'manda o conteúdo, por favor', '#f7931a'],
+  ['←', 'block, block, …', 'cada um validado: PoW, merkle, tx, UTXO', '#58a6ff'],
+  ['→', 'getblocks', 'locator = [500, 499, …, 487, 483, 475, …, gênesis]', '#f7931a'],
+  ['←', 'inv ×500 / … / inv ×200', 'até alcançar a ponta (1200)', '#58a6ff'],
+];
+const syncText = [
+  'O nó novo abre a conexão e se apresenta com <code>version</code>: rede, gênesis, altura e <b>trabalho acumulado</b>.',
+  'O peer responde com a própria versão. O nó novo percebe: <b>o peer tem mais trabalho</b>, então preciso sincronizar (<code>maybeSync</code>).',
+  'Handshake concluído. De quebra, pede endereços para conhecer mais peers.',
+  'Envia o <b>block locator</b>. Como só tem o gênesis, o locator é só ele.',
+  'O peer acha o gênesis na sua cadeia e responde com os <b>500 hashes seguintes</b> (inventário, só hashes).',
+  'O nó novo pede o conteúdo dos que não tem.',
+  'Cada bloco chega e é <b>validado do zero</b>: nada é aceito por confiança. A ponta local avança.',
+  'O lote era cheio (500): provavelmente há mais. Ao receber o último, envia um novo locator (agora com passos exponenciais).',
+  'Repete até não receber mais nada novo. A partir daí, segue a rede pelos anúncios <code>inv</code> de blocos novos. Sincronizado!',
+];
+scenes.sync = new Scene('sync', syncMsgs.map((m, i) => ({
+  text: syncText[i],
+  draw: s => {
+    lifelines(s);
+    for (let j = 0; j <= i; j++) {
+      const [dir, name, sub, color] = syncMsgs[j];
+      const y = 85 + j * 42;
+      const [x1, x2] = dir === '→' ? [SY.L, SY.R] : [SY.R, SY.L];
+      line(s, 'm' + j, x1, y, x2, y, j === i ? color : '#3a4456', '', j === i ? 2.5 : 1.5);
+      s.el('mh' + j, 'polygon', { points: dir === '→' ? `${x2},${y} ${x2 - 10},${y - 5} ${x2 - 10},${y + 5}` : `${x2},${y} ${x2 + 10},${y - 5} ${x2 + 10},${y + 5}`, fill: j === i ? color : '#3a4456' });
+      label(s, 'mt' + j, 450, y - 6, name, j === i ? '#e7ecf3' : '#8d98a8', 13);
+      if (sub) label(s, 'ms' + j, 450, y + 14, sub, '#6c7686', 11);
+      if (j === i) s.packet('pk' + j, x1, y, x2, y, color, name.split(/[ ,+]/)[0]);
+    }
+    const h = i < 6 ? 0 : i === 6 ? 500 : i === 7 ? 500 : 1200;
+    s.els.get('ln:s').textContent = 'altura ' + h;
+  },
+})), { delay: 2300 });
+
+// ---------------- cena: propagação ----------------
+const RN = { M: [120, 150], a: [300, 70], b: [300, 230], c: [490, 50], d: [490, 150], e: [490, 250], f: [680, 90], g: [680, 210], h: [830, 150] };
+const RE = [['M','a'],['M','b'],['a','c'],['a','d'],['b','d'],['b','e'],['c','f'],['d','f'],['d','g'],['e','g'],['f','h'],['g','h']];
+const waves = [['M'], ['a', 'b'], ['c', 'd', 'e'], ['f', 'g'], ['h']];
+function drawRelay(s, upto, sending) {
+  RE.forEach(([x, y]) => line(s, 'r' + x + y, ...RN[x], ...RN[y], '#273040'));
+  const have = new Set(waves.slice(0, upto + 1).flat());
+  for (const [k, [x, y]] of Object.entries(RN)) {
+    s.el('n' + k, 'circle', { cx: x, cy: y, r: k === 'M' ? 26 : 20, fill: have.has(k) ? (k === 'M' ? '#f7931a' : '#3fb950') : '#1d2633', stroke: '#58a6ff', 'stroke-width': 2 });
+    label(s, 'nl' + k, x, y + 5, k === 'M' ? '⛏' : k, have.has(k) ? '#000' : '#e7ecf3', 14);
+  }
+  if (sending) {
+    const from = waves[upto];
+    RE.forEach(([x, y]) => {
+      const [src, dst] = from.includes(x) && !have.has(y) ? [x, y] : from.includes(y) && !have.has(x) ? [y, x] : [];
+      if (src) s.packet('pk' + upto + src + dst, ...RN[src], ...RN[dst], '#f7931a', 'inv');
+    });
+  }
+}
+scenes.relay = new Scene('relay', [
+  { text: 'O minerador <b>⛏</b> achou um bloco. Ele é o único que o conhece.', draw: s => drawRelay(s, 0, false) },
+  { text: 'Anuncia o hash (<code>inv</code>) aos vizinhos. Eles não têm o bloco: respondem <code>getdata</code>, recebem, <b>validam</b> e só então repassam.', draw: s => drawRelay(s, 0, true) },
+  { text: 'Segundo salto: cada nó que aceitou anuncia aos <i>seus</i> vizinhos, exceto a quem lhe mandou e a quem já sabe.', draw: s => drawRelay(s, 1, true) },
+  { text: 'Terceiro salto. Repare que vários nós recebem o anúncio de mais de um vizinho: o filtro <code>known</code> evita retransmissões inúteis.', draw: s => drawRelay(s, 2, true) },
+  { text: 'Quarto salto.', draw: s => drawRelay(s, 3, true) },
+  { text: 'A rede inteira tem o bloco em O(log n) saltos. Todos os mineradores <b>abandonam o que estavam fazendo</b> e começam a minerar em cima dele (§5, passo 6).', draw: s => drawRelay(s, 4, false) },
+], { delay: 2200 });
+
+// ---------------- cena: split-brain ----------------
+const BW = 62, BH = 34;
+function blk(s, key, x, y, color, txt, opts = {}) {
+  s.el(key + ':r', 'rect', { x, y, width: BW, height: BH, rx: 6, fill: color, stroke: opts.stroke || '#000', 'stroke-width': opts.stroke ? 3 : 1, opacity: opts.stale ? 0.25 : 1, from: { x: opts.fromX ?? x, y, opacity: 0 } });
+  s.el(key + ':t', 'text', { x: x + BW / 2, y: y + 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: '#000', opacity: opts.stale ? 0.4 : 1 }, txt);
+}
+function link(s, key, x1, y1, x2, y2, stale) { line(s, key, x1, y1, x2, y2, stale ? '#2a3140' : '#5b6678'); }
+function islands(s, merged, tipsA, tipsB) {
+  // ilhas de rede
+  s.el('isA', 'rect', { x: 20, y: 14, width: 400, height: 120, rx: 16, fill: '#58a6ff10', stroke: '#58a6ff', 'stroke-dasharray': merged ? '' : '6 4' });
+  s.el('isB', 'rect', { x: 480, y: 14, width: 400, height: 120, rx: 16, fill: '#d2a8ff10', stroke: '#d2a8ff', 'stroke-dasharray': merged ? '' : '6 4' });
+  label(s, 'isAl', 40, 34, 'ilha A (net_a)', '#58a6ff', 12, 'start'); label(s, 'isBl', 500, 34, 'ilha B (net_b)', '#d2a8ff', 12, 'start');
+  const nodes = { n1: [110, 80, tipsA], n2: [320, 80, tipsA], n3: [580, 80, tipsB], n4: [790, 80, tipsB] };
+  line(s, 'c12', 110, 80, 320, 80, '#58a6ff'); line(s, 'c34', 580, 80, 790, 80, '#d2a8ff');
+  if (merged) line(s, 'c23', 344, 80, 556, 80, '#f7931a', '', 4);
+  else s.el('cut', 'text', { x: 450, y: 86, 'text-anchor': 'middle', 'font-size': 22, fill: '#f85149' }, '✂');
+  for (const [k, [x, y, c]] of Object.entries(nodes)) {
+    s.el(k, 'circle', { cx: x, cy: y, r: 24, fill: c, stroke: '#000', 'stroke-width': 2 });
+    label(s, k + 'l', x, y + 5, k, '#000', 13);
+  }
+}
+const CA = '#58a6ff', CB = '#d2a8ff', CC = '#8d98a8';
+const X0 = 40, DX = 82, YT = 230, YA = 180, YB = 290;
+function trunk(s) {
+  label(s, 'axis', 20, 400, 'altura →', '#5b6678', 11, 'start');
+  for (let i = 0; i < 3; i++) {
+    blk(s, 't' + i, X0 + i * DX, YT, CC, '#' + i);
+    if (i) link(s, 'tl' + i, X0 + (i - 1) * DX + BW, YT + BH / 2, X0 + i * DX, YT + BH / 2);
+    label(s, 'h' + i, X0 + i * DX + BW / 2, 400, String(i), '#5b6678', 11);
+  }
+}
+function branch(s, id, n, y, color, stale, prefix) {
+  for (let i = 0; i < n; i++) {
+    const x = X0 + (3 + i) * DX;
+    blk(s, id + i, x, y, color, prefix + (3 + i), { stale, fromX: x - 40 });
+    const px = i === 0 ? X0 + 2 * DX + BW : x - DX + BW, py = i === 0 ? YT + BH / 2 : y + BH / 2;
+    link(s, id + 'l' + i, px, py, x, y + BH / 2, stale);
+    label(s, 'h' + (3 + i), x + BW / 2, 400, String(3 + i), '#5b6678', 11);
+  }
+}
+const workLbl = (s, a, b) => {
+  label(s, 'wa', 880, YA + 22, a, '#58a6ff', 13, 'end');
+  label(s, 'wb', 880, YB + 22, b, '#d2a8ff', 13, 'end');
+};
+scenes.split = new Scene('split', [
+  { text: 'Uma rede pequena: n1…n4 conectados, todos com a mesma cadeia (blocos #0 a #2). Os mineradores trabalham em cima do #2.',
+    draw: s => { islands(s, true, CC, CC); trunk(s); } },
+  { text: '<b>A rede se parte.</b> Um link cai e agora a ilha A (n1, n2) não enxerga a ilha B (n3, n4). Ninguém percebe nada de errado: cada nó só vê menos peers. No Docker: duas redes, <code>net_a</code> e <code>net_b</code>.',
+    draw: s => { islands(s, false, CC, CC); trunk(s); } },
+  { text: 'Cada ilha continua minerando <b>em cima do mesmo #2</b>. A ilha A acha o bloco <b>A3</b>; a ilha B acha <b>B3</b>. Agora existem duas versões da altura 3. Isso é um <b>fork</b>.',
+    draw: s => { islands(s, false, CA, CB); trunk(s); branch(s, 'a', 1, YA, CA, false, 'A'); branch(s, 'b', 1, YB, CB, false, 'B'); workLbl(s, 'trabalho: 4', 'trabalho: 4'); } },
+  { text: 'O split dura um tempo. A ilha B tem mais poder computacional (2 threads contra 1) e minera mais rápido: <b>B tem 5 blocos novos, A tem 3</b>. Cada ilha acha que a sua cadeia é a única.',
+    draw: s => { islands(s, false, CA, CB); trunk(s); branch(s, 'a', 3, YA, CA, false, 'A'); branch(s, 'b', 5, YB, CB, false, 'B'); workLbl(s, 'trabalho: 6', 'trabalho: 8'); } },
+  { text: '<b>A rede volta.</b> n2 consegue falar com n3 (no Docker: <code>docker network connect</code>). n2 reconsulta o DNS seed, acha n3, e no <code>version</code> vê que n3 tem <b>mais trabalho acumulado</b> (8 &gt; 6).',
+    draw: s => { islands(s, true, CA, CB); trunk(s); branch(s, 'a', 3, YA, CA, false, 'A'); branch(s, 'b', 5, YB, CB, false, 'B'); workLbl(s, 'trabalho: 6', 'trabalho: 8'); s.packet('v', 580, 80, 320, 80, '#f7931a', 'version W=8'); } },
+  { text: 'n2 envia o <b>locator</b> (A5, A4, A3, #2, …). n3 acha <b>#2</b> como o primeiro hash em comum: é o <b>fork point</b>. Responde com <code>inv</code> de B3…B7, e n2 baixa os blocos.',
+    draw: s => { islands(s, true, CA, CB); trunk(s); branch(s, 'a', 3, YA, CA, false, 'A'); branch(s, 'b', 5, YB, CB, false, 'B'); workLbl(s, 'trabalho: 6', 'trabalho: 8');
+      s.el('fp', 'circle', { cx: X0 + 2 * DX + BW / 2, cy: YT + BH / 2, r: 30, fill: 'none', stroke: '#f7931a', 'stroke-width': 3 }); label(s, 'fpl', X0 + 2 * DX + BW / 2, YT + 62, 'fork point', '#f7931a', 12);
+      s.packet('loc', 320, 80, 580, 80, '#f7931a', 'getblocks'); s.packet('inv', 580, 96, 320, 96, '#d2a8ff', 'inv B3..B7'); } },
+  { text: '<b>REORG em n2:</b> desconecta A5, A4, A3 (restaurando o UTXO com os dados de undo), conecta B3…B7 validando todas as transações. As tx que estavam só em A voltam para a <b>mempool</b>. Os blocos A viram <i>stale</i>.',
+    draw: s => { islands(s, true, CA, CB); s.els.get('n2').setAttribute('fill', CB); trunk(s); branch(s, 'a', 3, YA, CA, true, 'A'); branch(s, 'b', 5, YB, CB, false, 'B'); workLbl(s, 'stale', 'trabalho: 8 ✔');
+      label(s, 'mp', 200, YA - 12, '↺ tx de A3..A5 → mempool', '#d29922', 12); } },
+  { text: 'n2 anuncia a nova ponta para n1, que faz a mesma reorg. Agora <b>todos os nós concordam</b>: há uma única cadeia, a de maior trabalho. Os mineradores da ilha A passam a minerar em cima de B7. A rede convergiu, sem coordenação central.',
+    draw: s => { islands(s, true, CB, CB); trunk(s); branch(s, 'a', 3, YA, CA, true, 'A'); branch(s, 'b', 6, YB, CB, false, 'B'); workLbl(s, 'stale', 'trabalho: 9 ✔'); s.packet('nt', 320, 80, 110, 80, '#d2a8ff', 'inv B8'); } },
+], { delay: 3200 });
+
+// ======================================================================
+// Calculadora do §11
+// ======================================================================
+function attackerSuccess(q, z) {
+  const p = 1 - q;
+  if (q >= p) return 1;
+  const lambda = z * (q / p);
+  let sum = 1;
+  for (let k = 0; k <= z; k++) {
+    let poisson = Math.exp(-lambda);
+    for (let i = 1; i <= k; i++) poisson *= lambda / i;
+    sum -= poisson * (1 - Math.pow(q / p, z - k));
+  }
+  return Math.max(0, sum);
+}
+function renderAttack() {
+  const q = +document.getElementById('qslider').value / 100;
+  document.getElementById('qlabel').textContent = Math.round(q * 100) + '%';
+  const svg = document.getElementById('attacksvg');
+  const zs = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20];
+  const W = 900, H = 240, bw = 60, gap = (W - 60 - zs.length * bw) / (zs.length - 1);
+  let out = `<line x1="40" y1="200" x2="${W - 10}" y2="200" stroke="#273040"/>`;
+  zs.forEach((z, i) => {
+    const pr = attackerSuccess(q, z);
+    const lg = pr <= 0 ? 0 : Math.max(0, 1 + Math.log10(pr) / 10); // escala log: 1 → 1e-10
+    const h = 170 * lg, x = 50 + i * (bw + gap);
+    const color = pr > 0.1 ? '#f85149' : pr > 0.001 ? '#d29922' : '#3fb950';
+    out += `<rect x="${x}" y="${200 - h}" width="${bw}" height="${h}" rx="4" fill="${color}"/>`;
+    out += `<text x="${x + bw / 2}" y="218" text-anchor="middle" fill="#8d98a8" font-size="12">z=${z}</text>`;
+    out += `<text x="${x + bw / 2}" y="${195 - h}" text-anchor="middle" fill="#e7ecf3" font-size="11">${pr >= 0.001 ? (pr * 100).toFixed(1) + '%' : pr.toExponential(0)}</text>`;
+  });
+  out += `<text x="40" y="236" fill="#5b6678" font-size="11">altura da barra em escala logarítmica · z = confirmações</text>`;
+  svg.innerHTML = out;
+  let z = 0; while (z < 200 && attackerSuccess(q, z) > 0.001) z++;
+  document.getElementById('attackcap').innerHTML = q >= 0.5
+    ? `Com <b>${Math.round(q * 100)}%</b> do poder computacional o atacante <b>sempre</b> alcança a cadeia honesta, com qualquer número de confirmações. É o ataque de 51%.`
+    : `Com <b>${Math.round(q * 100)}%</b> do poder, para que a chance de sucesso do atacante fique abaixo de 0,1% você precisa esperar <b>z = ${z}</b> confirmações. (O paper: q=10% ⇒ z=5; q=30% ⇒ z=24.)`;
+}
+document.getElementById('qslider').oninput = renderAttack;
+renderAttack();
+
+// navegação ativa
+const links = [...document.querySelectorAll('nav a')];
+const obs = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id));
+}), { rootMargin: '-40% 0px -55% 0px' });
+document.querySelectorAll('section').forEach(s => obs.observe(s));
+</script>
+</body>
+</html>

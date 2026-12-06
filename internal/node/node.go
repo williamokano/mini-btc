@@ -1,0 +1,222 @@
+// Package node junta cadeia + mempool + rede e expõe uma API HTTP (o
+// equivalente ao RPC do bitcoind) usada pelo minerador, pela carteira e pelo
+// explorador visual.
+package node
+
+import (
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"minibtc/internal/core"
+	"minibtc/internal/p2p"
+)
+
+type Config struct {
+	Name       string
+	DataDir    string // vazio = só memória
+	P2PListen  string
+	HTTPListen string
+	DNSSeeds   []string
+	Peers      []string
+	Params     *core.Params
+	Logf       func(format string, args ...any)
+}
+
+type Event struct {
+	Seq  int64  `json:"seq"`
+	Time int64  `json:"time"` // ms
+	Kind string `json:"kind"`
+	Msg  string `json:"msg"`
+}
+
+type Node struct {
+	cfg     Config
+	Chain   *core.Chain
+	Mempool *core.Mempool
+	P2P     *p2p.Server
+	store   *core.Store
+	started time.Time
+
+	evMu   sync.Mutex
+	events []Event
+	evSeq  int64
+
+	labelMu sync.Mutex
+	labels  map[string]string // endereço -> nome (cosmético, local)
+}
+
+func New(cfg Config) (*Node, error) {
+	if cfg.Params == nil {
+		cfg.Params = core.DevParams
+	}
+	if cfg.Logf == nil {
+		cfg.Logf = log.Printf
+	}
+	n := &Node{cfg: cfg, Chain: core.NewChain(cfg.Params), labels: map[string]string{}, started: time.Now()}
+	if cfg.DataDir != "" {
+		store, blocks, err := core.OpenStore(cfg.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range blocks {
+			n.Chain.ProcessBlock(b)
+		}
+		n.Chain.AttachStore(store)
+		n.store = store
+		if len(blocks) > 0 {
+			t := n.Chain.Tip()
+			n.event("chain", "recarregados %d blocos do disco; altura %d", len(blocks), t.Height)
+		}
+	}
+	n.Mempool = core.NewMempool(n.Chain)
+	n.P2P = p2p.NewServer(p2p.Config{
+		Network:    cfg.Params.NetworkID,
+		ListenAddr: cfg.P2PListen,
+		DNSSeeds:   cfg.DNSSeeds,
+		Peers:      cfg.Peers,
+		UserAgent:  "/minibtc:0.1/" + cfg.Name,
+		Logf:       cfg.Logf,
+		OnEvent:    func(kind, msg string) { n.recordEvent(kind, msg) },
+	}, n)
+	return n, nil
+}
+
+func (n *Node) Start() error {
+	if err := n.P2P.Start(); err != nil {
+		return err
+	}
+	n.event("node", "nó %s iniciado; p2p em %s; gênesis %s", n.cfg.Name, n.P2P.Addr(), n.Chain.GenesisHash().Short())
+	return nil
+}
+
+func (n *Node) Stop() {
+	n.P2P.Stop()
+	if n.store != nil {
+		n.store.Close()
+	}
+}
+
+func (n *Node) event(kind, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	n.cfg.Logf("[%s] %s", kind, msg)
+	n.recordEvent(kind, msg)
+}
+
+func (n *Node) recordEvent(kind, msg string) {
+	n.evMu.Lock()
+	defer n.evMu.Unlock()
+	n.evSeq++
+	n.events = append(n.events, Event{n.evSeq, time.Now().UnixMilli(), kind, msg})
+	if len(n.events) > 300 {
+		n.events = n.events[len(n.events)-300:]
+	}
+}
+
+func (n *Node) Events(since int64) []Event {
+	n.evMu.Lock()
+	defer n.evMu.Unlock()
+	var out []Event
+	for _, e := range n.events {
+		if e.Seq > since {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// ---- p2p.Backend ----
+
+func (n *Node) Tip() core.TipInfo                { return n.Chain.Tip() }
+func (n *Node) GenesisHash() core.Hash           { return n.Chain.GenesisHash() }
+func (n *Node) Locator() []core.Hash             { return n.Chain.Locator() }
+func (n *Node) HasBlock(h core.Hash) bool        { return n.Chain.HasBlock(h) }
+func (n *Node) GetBlock(h core.Hash) *core.Block { return n.Chain.GetBlock(h) }
+func (n *Node) HasTx(h core.Hash) bool           { return n.Mempool.Has(h) }
+func (n *Node) GetTx(h core.Hash) *core.Tx       { return n.Mempool.Get(h) }
+func (n *Node) BlocksAfter(l []core.Hash, s core.Hash, max int) []core.Hash {
+	return n.Chain.BlocksAfter(l, s, max)
+}
+
+// ProcessBlock: valida/insere o bloco e mantém a mempool coerente.
+func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, error) {
+	res, err := n.Chain.ProcessBlock(b)
+	if err != nil {
+		return res, err
+	}
+	if res.TipChanged {
+		n.Mempool.Update(res)
+		// Tx de blocos desfeitos que voltaram à mempool precisam ser
+		// reanunciadas: a outra partição pode nunca tê-las visto.
+		for _, db := range res.Disconnected {
+			for _, tx := range db.Txs[1:] {
+				if id := tx.ID(); n.Mempool.Has(id) {
+					n.P2P.AnnounceTx(id, nil)
+				}
+			}
+		}
+		tip := n.Chain.Tip()
+		if len(res.Disconnected) > 0 {
+			n.event("reorg", "REORG! %d bloco(s) desconectado(s), %d conectado(s): o ramo de %s tem mais trabalho. Nova ponta %s (altura %d)",
+				len(res.Disconnected), len(res.Connected), source, tip.Hash.Short(), tip.Height)
+		} else if len(res.Connected) == 1 || tip.Height%25 == 0 {
+			n.event("block", "nova ponta %s altura %d (de %s, %d tx)", tip.Hash.Short(), tip.Height, source, len(b.Txs))
+		}
+	} else if res.Status == core.StatusSideChain {
+		n.event("fork", "bloco %s de %s guardado num ramo lateral (menos trabalho)", res.Hash.Short(), source)
+	} else if res.Status == core.StatusOrphan {
+		n.event("orphan", "bloco órfão %s de %s: pai desconhecido, pedindo ancestrais", res.Hash.Short(), source)
+	}
+	return res, nil
+}
+
+func (n *Node) AcceptTx(tx *core.Tx, source string) (core.Hash, error) {
+	id, err := n.Mempool.Add(tx)
+	if err == nil {
+		n.event("tx", "tx %s aceita na mempool (de %s)", id.Short(), source)
+	}
+	return id, err
+}
+
+// SubmitBlock é usado pelo minerador local (equivalente ao submitblock).
+func (n *Node) SubmitBlock(b *core.Block) (*core.ProcessResult, error) {
+	res, err := n.ProcessBlock(b, "minerador-local")
+	if err == nil && res.Status == core.StatusNewTip {
+		n.P2P.AnnounceBlock(res.Hash, nil)
+	}
+	return res, err
+}
+
+// SubmitTx é usado pela carteira (equivalente ao sendrawtransaction).
+func (n *Node) SubmitTx(tx *core.Tx) (core.Hash, error) {
+	id, err := n.AcceptTx(tx, "api")
+	if err == nil {
+		n.P2P.AnnounceTx(id, nil)
+	}
+	return id, err
+}
+
+func (n *Node) SetLabel(addr, name string) {
+	n.labelMu.Lock()
+	defer n.labelMu.Unlock()
+	n.labels[addr] = name
+}
+
+func (n *Node) Labels() map[string]string {
+	n.labelMu.Lock()
+	defer n.labelMu.Unlock()
+	out := make(map[string]string, len(n.labels))
+	for k, v := range n.labels {
+		out[k] = v
+	}
+	return out
+}
+
+func (n *Node) MempoolIDs() []core.Hash {
+	var ids []core.Hash
+	for _, e := range n.Mempool.Entries() {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}

@@ -1,0 +1,97 @@
+# Duas "ilhas" de rede (net_a e net_b) que NÃO se enxergam: é um split-brain
+# proposital. Cada ilha tem seu próprio DNS seed (o alias "seed" resolve, via
+# DNS do Docker, para todos os nós da ilha — igual aos seeds reais do Bitcoin,
+# que são nomes DNS que devolvem vários IPs).
+#
+#   docker compose up -d --build        # sobe as duas ilhas minerando
+#   ./scripts/merge.sh                  # liga as ilhas: reorg para o ramo com mais trabalho
+#   docker compose --profile late up -d n5   # um nó novo entra e baixa tudo
+#   docker compose --profile late down -v    # apaga tudo (cadeias e carteiras)
+#
+# Explorador: http://localhost:18081  (n1) ... http://localhost:18085 (n5)
+name: minibtc
+
+x-node: &node
+  build: .
+  image: minibtc:latest
+  restart: unless-stopped
+
+x-miner: &miner
+  image: minibtc:latest
+  restart: unless-stopped
+  entrypoint: ["miner"]
+  healthcheck: { disable: true }
+
+services:
+  # ---------------- ilha A ----------------
+  n1:
+    <<: *node
+    command: ["-name", "n1", "-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain"]
+    networks: { net_a: { aliases: [seed] } }
+    ports: ["127.0.0.1:18081:8080"]
+    volumes: [n1-chain:/data/chain]
+  n2:
+    <<: *node
+    command: ["-name", "n2", "-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain"]
+    networks: { net_a: { aliases: [seed] } }
+    ports: ["127.0.0.1:18082:8080"]
+    volumes: [n2-chain:/data/chain]
+  miner-a:
+    <<: *miner
+    depends_on: [n1]
+    command: ["-node", "http://n1:8080", "-payout", "alice,carol", "-tag", "miner-a"]
+    networks: [net_a]
+    volumes: [wallets:/data/wallets]
+
+  # ---------------- ilha B ----------------
+  n3:
+    <<: *node
+    command: ["-name", "n3", "-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain"]
+    networks: { net_b: { aliases: [seed] } }
+    ports: ["127.0.0.1:18083:8080"]
+    volumes: [n3-chain:/data/chain]
+  n4:
+    <<: *node
+    command: ["-name", "n4", "-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain"]
+    networks: { net_b: { aliases: [seed] } }
+    ports: ["127.0.0.1:18084:8080"]
+    volumes: [n4-chain:/data/chain]
+  miner-b:
+    <<: *miner
+    depends_on: [n3]
+    # 2 threads: a ilha B tem mais poder computacional e vai vencer o merge
+    command: ["-node", "http://n3:8080", "-payout", "bob,dave", "-threads", "2", "-tag", "miner-b"]
+    networks: [net_b]
+    volumes: [wallets:/data/wallets]
+
+  # ---------------- nó retardatário (perfil "late") ----------------
+  n5:
+    <<: *node
+    profiles: [late]
+    command: ["-name", "n5", "-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain"]
+    networks: [net_a]
+    ports: ["127.0.0.1:18085:8080"]
+    volumes: [n5-chain:/data/chain]
+
+  # Container utilitário para usar a CLI de carteira:
+  #   docker compose run --rm wallet list
+  wallet:
+    image: minibtc:latest
+    profiles: [tools]
+    entrypoint: ["wallet"]
+    healthcheck: { disable: true }
+    environment: [MINIBTC_NODE=http://n1:8080]
+    networks: [net_a]
+    volumes: [wallets:/data/wallets]
+
+networks:
+  net_a: {}
+  net_b: {}
+
+volumes:
+  wallets: {}
+  n1-chain: {}
+  n2-chain: {}
+  n3-chain: {}
+  n4-chain: {}
+  n5-chain: {}
