@@ -38,7 +38,7 @@ split)
   hr "removendo todas as pontes"
   ./scripts/split.sh a b; ./scripts/split.sh c a
   hr "transações individuais em cada ilha"
-  txgen a a gina 3; txgen b b hugo 3; txgen c c erin 3
+  txgen a a alice,carol 3; txgen b b bob,dave 3; txgen c c erin,frank 3
   ;;
 ab)
   hr "religando A <-> B (C continua ilhada)"
@@ -48,7 +48,7 @@ ab)
 c-load)
   hr "parando tx em A/B; MUITAS tx em C (taxa alta e baixa)"
   stopgen a b
-  txgen cload c frank 20 -fee 0.0001 -fee-high 0.005 -high-pct 20
+  txgen cload c erin,frank 20 -fee 0.0001 -fee-high 0.005 -high-pct 20
   ;;
 c-power)
   hr "pausando mineradores de A e B; reforçando C (+4 threads)"

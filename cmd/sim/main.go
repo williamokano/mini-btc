@@ -331,7 +331,8 @@ func (s *sim) do(action string, a []string) error {
 	case "transacoes":
 		isl, rate, secs := arg(a, 0, "a"), arg(a, 1, "5"), arg(a, 2, "60")
 		high := arg(a, 3, "0")
-		from := map[string]string{"a": "gina", "b": "hugo", "c": "erin"}[isl]
+		// carteiras dos mineradores de cada ilha: sempre têm moedas na cadeia atual
+		from := map[string]string{"a": "alice,carol", "b": "bob,dave", "c": "erin,frank"}[isl]
 		extra := ""
 		if high != "0" {
 			extra = fmt.Sprintf("-fee-high 0.005 -high-pct %s", high)

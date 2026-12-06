@@ -25,16 +25,88 @@ Só biblioteca padrão do Go: nenhuma dependência externa.
 
 ---
 
-## Começando
+## Como rodar tudo
+
+### Pré-requisitos
+
+- **Docker** com o plugin **Compose v2** (`docker compose version`).
+- **Go 1.22+**, só para o simulador e para rodar sem Docker (`go version`).
+- **Python 3**, usado pelos scripts de status e análise (`scripts/*.py`).
+- Portas livres em `127.0.0.1`: **18070** (simulador), **18080** (monitor/topologia/explorador) e
+  **18090** (carteira gráfica).
+
+### 1. Subir o laboratório
 
 ```bash
-docker compose up -d --build      # sobe o laboratório (3 ilhas de 4 nós)
-go run ./cmd/sim                  # simulador: http://localhost:18070 (roteiros passo a passo)
-./scripts/experiment.sh           # ou o roteiro clássico no terminal, ~6 min
-xdg-open http://localhost:18080            # topologia ao vivo
-xdg-open http://localhost:18080/explorer/  # explorador: blocos, forks, mempool, saldos
-xdg-open http://localhost:18090            # carteira gráfica
-docker compose --profile late down -v      # para e apaga tudo
+docker compose up -d --build                 # 3 ilhas isoladas (4 nós + 1 minerador cada) + monitor + beacon + carteira
+MEMPOOL=disk docker compose up -d --build    # igual, com a mempool persistida em disco (WAL)
+./scripts/status.sh                          # estado de todos os nós
+```
+
+As ilhas nascem **isoladas** (split-brain proposital). Para uni-las:
+
+```bash
+./scripts/merge.sh a b && ./scripts/merge.sh c a   # 2 pontes por par (3º argumento muda: merge.sh a b 3)
+```
+
+### 2. Subir o simulador
+
+O simulador roda **na sua máquina**, fora do Docker, porque ele comanda o Docker. Rode na raiz do repositório:
+
+```bash
+go run ./cmd/sim                      # painel em http://localhost:18070
+go run ./cmd/sim -listen 127.0.0.1:9000 -dir /caminho/do/repo   # outra porta / outro diretório
+go run ./cmd/sim -list                # lista os roteiros
+go run ./cmd/sim -run pontes          # roteiro no terminal (ENTER a cada passo)
+go run ./cmd/sim -run gasto-duplo -auto   # roteiro no terminal, sem pausas
+```
+
+Para deixá-lo rodando em segundo plano:
+
+```bash
+go build -o bin/sim ./cmd/sim && nohup bin/sim > /tmp/minibtc-sim.log 2>&1 &
+pkill -x sim                          # para o simulador
+```
+
+No painel: escolha o roteiro, avance com **▶ próximo passo** (a narração aparece no quadro laranja) ou
+ligue o **automático**. As **ações avulsas** executam na hora, e o log mostra cada comando. A topologia
+ao vivo fica à direita. O roteiro `tres-ilhas` recria o laboratório do zero; os outros partem de uma
+rede unificada (passo acima).
+
+### 3. Abrir as páginas
+
+| endereço | o que é |
+|---|---|
+| http://localhost:18070 | simulador (roteiros + ações) |
+| http://localhost:18080 | topologia P2P em tempo real |
+| http://localhost:18080/explorer/ | explorador: blocos, forks, mempool (a fila), saldos, busca por txid/altura |
+| http://localhost:18090 | carteira gráfica (contas dos mineradores e as que você criar) |
+| `docs/explicacao.html` | explicação animada (abra o arquivo no navegador) |
+
+### 4. Carteira local (fora do Docker), opcional
+
+```bash
+go build -o bin/walletd ./cmd/walletd
+bin/walletd -node http://localhost:18080/node/a-1 -listen 127.0.0.1:18091   # ligada ao nó a-1 via monitor
+```
+
+As chaves ficam em `~/.minibtc/wallets`. O endereço `http://localhost:18080/node/<nome>` é o proxy do
+monitor para qualquer nó (os nós não publicam portas próprias).
+
+### 5. Desligar
+
+```bash
+pkill -x sim                                   # simulador
+docker compose --profile late down             # laboratório (mantém o volume de carteiras)
+docker compose --profile late down -v          # laboratório + carteiras do Docker
+```
+
+### Atalhos
+
+```bash
+./scripts/experiment.sh        # roteiro clássico das 3 ilhas no terminal (~6 min)
+./scripts/rolling-update.sh    # atualiza a imagem de todos os nós sem perder a cadeia
+go test -race ./...            # testes
 ```
 
 ### O laboratório (3 ilhas, 13 nós)
