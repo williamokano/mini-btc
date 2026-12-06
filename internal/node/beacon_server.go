@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// BeaconHandler é o servidor do canal secundário (usado por cmd/beacon e testes).
+// BeaconHandler is the secondary-channel server (used by cmd/beacon and tests).
 func BeaconHandler(ttl time.Duration) http.Handler {
 	var mu sync.Mutex
 	latest := map[string]BeaconSummary{}
@@ -15,7 +15,7 @@ func BeaconHandler(ttl time.Duration) http.Handler {
 	mux.HandleFunc("POST /announce", func(w http.ResponseWriter, r *http.Request) {
 		var s BeaconSummary
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&s); err != nil || s.NodeID == "" {
-			http.Error(w, "anúncio inválido", 400)
+			http.Error(w, "invalid announcement", 400)
 			return
 		}
 		s.Received = time.Now().Unix()

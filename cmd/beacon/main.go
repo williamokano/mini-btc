@@ -1,15 +1,15 @@
-// Comando beacon: canal secundário, leve e de "conhecimento comum".
+// Command beacon: a lightweight, "common knowledge" secondary channel.
 //
-// Cada nó publica aqui, a cada poucos segundos, um resumo de ~1,5 KB da sua
-// cadeia (altura, trabalho, cabeçalho da ponta e o block locator) e lê os
-// resumos dos outros. Se alguém anuncia uma cadeia mais pesada que o nó não
-// recebe pelo P2P, o nó sabe que está numa partição menor.
+// Every few seconds, each node publishes here a ~1.5 KB summary of its chain
+// (height, work, tip header and the block locator) and reads the others'
+// summaries. If someone announces a heavier chain that the node is not
+// receiving over P2P, the node knows it is in a smaller partition.
 //
-// No mundo real isso seria um canal independente das rotas TCP do P2P:
-// cabeçalhos por satélite (Blockstream Satellite), DNS, rádio, um site HTTPS
-// espelhado... O conteúdo NÃO é confiável: o nó verifica o proof-of-work do
-// cabeçalho anunciado (mentir exige minerar de verdade) e só usa isso para
-// AVISAR, nunca para escolher cadeia.
+// In the real world this would be a channel independent of the P2P TCP routes:
+// headers via satellite (Blockstream Satellite), DNS, radio, a mirrored HTTPS
+// site... The content is NOT trusted: the node verifies the proof-of-work of the
+// announced header (lying requires actually mining) and only uses it to
+// WARN, never to choose a chain.
 package main
 
 import (
@@ -22,11 +22,11 @@ import (
 )
 
 func main() {
-	listen := flag.String("listen", ":8080", "endereço HTTP")
-	ttl := flag.Duration("ttl", time.Minute, "por quanto tempo um anúncio vale")
+	listen := flag.String("listen", ":8080", "HTTP address")
+	ttl := flag.Duration("ttl", time.Minute, "how long an announcement stays valid")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[beacon] ")
-	log.Printf("beacon em %s", *listen)
+	log.Printf("beacon on %s", *listen)
 	log.Fatal(http.ListenAndServe(*listen, node.BeaconHandler(*ttl)))
 }

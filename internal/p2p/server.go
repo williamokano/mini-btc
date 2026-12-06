@@ -15,7 +15,7 @@ import (
 	"minibtc/internal/core"
 )
 
-// Backend é o que a rede precisa do nó (cadeia + mempool).
+// Backend is what the network needs from the node (chain + mempool).
 type Backend interface {
 	Tip() core.TipInfo
 	GenesisHash() core.Hash
@@ -33,9 +33,9 @@ type Backend interface {
 
 type Config struct {
 	Network     string
-	ListenAddr  string   // ex.: ":8333"
-	DNSSeeds    []string // nomes que resolvem para vários IPs (round-robin DNS)
-	Peers       []string // addnode estáticos "host:porta"
+	ListenAddr  string   // e.g. ":8333"
+	DNSSeeds    []string // names that resolve to several IPs (round-robin DNS)
+	Peers       []string // static addnode entries "host:port"
 	DefaultPort int
 	MaxOutbound int
 	MaxInbound  int
@@ -56,7 +56,7 @@ type Server struct {
 	dialing map[string]bool
 	lastDNS time.Time
 
-	extraInFlight bool // há uma conexão de diversidade sendo discada
+	extraInFlight bool // a diversity connection is being dialed
 
 	quit chan struct{}
 	wg   sync.WaitGroup
@@ -115,7 +115,7 @@ func (s *Server) Stop() {
 	close(s.quit)
 	s.ln.Close()
 	for _, p := range s.Peers() {
-		p.Close("desligando")
+		p.Close("shutting down")
 	}
 	s.wg.Wait()
 }
@@ -128,7 +128,7 @@ func (s *Server) listenPort() int {
 	return n
 }
 
-// AddNode equivale ao "bitcoin-cli addnode": conexão manual persistente.
+// AddNode is the equivalent of "bitcoin-cli addnode": a persistent manual connection.
 func (s *Server) AddNode(addr string) {
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, strconv.Itoa(s.cfg.DefaultPort))
@@ -168,7 +168,7 @@ func (s *Server) counts() (in, out int) {
 	return in, out + len(s.dialing)
 }
 
-// ---------------- descoberta e conexões ----------------
+// ---------------- discovery and connections ----------------
 
 func (s *Server) acceptLoop() {
 	defer s.wg.Done()
@@ -190,9 +190,9 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-// connLoop mantém o nó conectado: consulta DNS seeds, disca endereços do
-// AddrBook e reconecta os estáticos. É isso que faz uma rede descentralizada
-// "se achar" sem servidor central.
+// connLoop keeps the node connected: queries DNS seeds, dials addresses from the
+// AddrBook and reconnects static peers. This is what lets a decentralized network
+// "find itself" without a central server.
 func (s *Server) connLoop() {
 	defer s.wg.Done()
 	t := time.NewTicker(2 * time.Second)
@@ -208,8 +208,8 @@ func (s *Server) connLoop() {
 }
 
 func (s *Server) maintainConnections() {
-	// DNS seeds: na primeira vez, quando o caderno está vazio ou a cada 30s
-	// (barato e ajuda redes que se partiram a se reencontrarem).
+	// DNS seeds: the first time, when the address book is empty, or every 30s
+	// (cheap, and it helps partitioned networks find each other again).
 	s.mu.Lock()
 	needDNS := time.Since(s.lastDNS) > 30*time.Second
 	if needDNS {
@@ -222,7 +222,7 @@ func (s *Server) maintainConnections() {
 
 	connected := map[uint64]bool{}
 	connectedAddr := map[string]bool{}
-	outByGroup := map[string]int{} // conexões de saída (e discagens) por grupo de rede
+	outByGroup := map[string]int{} // outbound connections (and dials) per network group
 	for _, p := range s.Peers() {
 		connected[p.nodeID()] = true
 		connectedAddr[p.addr] = true
@@ -243,8 +243,8 @@ func (s *Server) maintainConnections() {
 	})
 	_, out := s.counts()
 
-	// 1ª passada: grupos de rede onde ainda não temos ninguém (diversidade).
-	// 2ª passada: completa as vagas com quem sobrar.
+	// 1st pass: network groups where we have nobody yet (diversity).
+	// 2nd pass: fill the remaining slots with whoever is left.
 	for pass := 0; pass < 2; pass++ {
 		for _, addr := range cands {
 			g := NetGroup(addr)
@@ -253,8 +253,8 @@ func (s *Server) maintainConnections() {
 			}
 			extra := false
 			if out >= s.cfg.MaxOutbound {
-				// Vagas cheias: só vale uma conexão EXTRA para um grupo novo, e
-				// só se todas as saídas estão concentradas em poucos grupos.
+				// Slots full: only an EXTRA connection to a new group is allowed, and
+				// only if all outbound connections are concentrated in few groups.
 				if pass != 0 || len(outByGroup) >= 2 || s.extraDialing() {
 					continue
 				}
@@ -277,9 +277,9 @@ func (s *Server) maintainConnections() {
 	}
 }
 
-// NetGroup agrupa endereços pela "vizinhança" de rede, como o Bitcoin Core
-// (que usa /16 para IPv4): nós do mesmo grupo tendem a cair juntos numa
-// partição, então conexões em grupos diferentes deixam a rede mais robusta.
+// NetGroup groups addresses by network "neighborhood", like Bitcoin Core
+// (which uses /16 for IPv4): nodes in the same group tend to fall together in a
+// partition, so connections to different groups make the network more robust.
 func NetGroup(addr string) string {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -301,8 +301,8 @@ func (s *Server) extraDialing() bool {
 	return s.extraInFlight
 }
 
-// dialExtra: conexão de diversidade acima do limite. Se completar o
-// handshake, onVerack desliga uma saída do grupo mais representado.
+// dialExtra: a diversity connection above the limit. If it completes the
+// handshake, onVerack drops an outbound connection from the most represented group.
 func (s *Server) dialExtra(addr string) {
 	s.mu.Lock()
 	s.extraInFlight = true
@@ -315,8 +315,9 @@ func (s *Server) dialExtra(addr string) {
 	s.dial(addr)
 }
 
-// rebalance: se passamos do limite de saídas (por causa de uma conexão de
-// diversidade), desliga uma saída do grupo com mais conexões, preservando a nova.
+// rebalance: if we exceeded the outbound limit (because of a diversity
+// connection), drop an outbound connection from the group with the most
+// connections, keeping the new one.
 func (s *Server) rebalance(keep *Peer) {
 	byGroup := map[string][]*Peer{}
 	total := 0
@@ -341,9 +342,9 @@ func (s *Server) rebalance(keep *Peer) {
 	}
 	if ps := byGroup[victimGroup]; len(ps) > 1 {
 		v := ps[rand.Intn(len(ps))]
-		s.event("peer", "diversidade: nova conexão com o grupo %s; liberando vaga de %s (grupo %s tinha %d saídas)",
+		s.event("peer", "diversity: new connection to group %s; freeing the slot of %s (group %s had %d outbound)",
 			NetGroup(keep.addr), v.addr, victimGroup, len(ps))
-		v.Close("rebalanceamento de grupos de rede")
+		v.Close("network group rebalancing")
 	}
 }
 
@@ -364,7 +365,7 @@ func (s *Server) querySeeds() {
 			}
 		}
 		if fresh > 0 {
-			s.event("discovery", "DNS seed %q devolveu %d endereços (%d novos)", host, len(ips), fresh)
+			s.event("discovery", "DNS seed %q returned %d addresses (%d new)", host, len(ips), fresh)
 		}
 	}
 }
@@ -400,13 +401,13 @@ func (s *Server) startPeer(conn net.Conn, inbound bool, addr string) {
 	if !inbound {
 		p.Send(s.versionMsg())
 	}
-	// Handshake precisa terminar em 10s.
+	// The handshake must finish within 10s.
 	time.AfterFunc(10*time.Second, func() {
 		p.mu.Lock()
 		ready := p.ready
 		p.mu.Unlock()
 		if !ready {
-			p.Close("timeout no handshake")
+			p.Close("handshake timeout")
 		}
 	})
 }
@@ -420,7 +421,7 @@ func (s *Server) removePeer(p *Peer, reason string) {
 	ready := p.ready
 	p.mu.Unlock()
 	if existed && ready {
-		s.event("peer", "peer %s desconectado: %s", p.addr, reason)
+		s.event("peer", "peer %s disconnected: %s", p.addr, reason)
 	}
 }
 
@@ -450,7 +451,7 @@ func (s *Server) pingLoop() {
 			idle := time.Since(p.lastRecv)
 			p.mu.Unlock()
 			if idle > 45*time.Second {
-				p.Close("sem resposta")
+				p.Close("no response")
 				continue
 			}
 			p.Send(ping)
@@ -458,7 +459,7 @@ func (s *Server) pingLoop() {
 	}
 }
 
-// ---------------- tratamento de mensagens ----------------
+// ---------------- message handling ----------------
 
 func decode[T any](m *Message) (*T, error) {
 	var v T
@@ -508,20 +509,20 @@ func (s *Server) handle(p *Peer, m *Message) {
 func (s *Server) onVersion(p *Peer, m *Message) {
 	v, err := decode[VersionMsg](m)
 	if err != nil {
-		p.Close("version inválida")
+		p.Close("invalid version")
 		return
 	}
 	if v.Network != s.cfg.Network || v.Genesis != s.backend.GenesisHash() {
-		p.Close(fmt.Sprintf("rede diferente (%s)", v.Network))
+		p.Close(fmt.Sprintf("different network (%s)", v.Network))
 		return
 	}
-	if v.NodeID == s.nodeID { // liguei para mim mesmo (meu IP veio do DNS seed)
+	if v.NodeID == s.nodeID { // I dialed myself (my IP came from the DNS seed)
 		s.book.MarkSelf(p.addr)
-		p.Close("conexão consigo mesmo")
+		p.Close("connection to self")
 		return
 	}
-	// Já existe conexão com esse nó? Mantém só uma. Se os dois lados discaram
-	// ao mesmo tempo, ambos escolhem a mesma: a iniciada pelo menor NodeID.
+	// Already connected to this node? Keep only one. If both sides dialed at the
+	// same time, both pick the same one: the one initiated by the lower NodeID.
 	initiator := func(q *Peer, remote uint64) uint64 {
 		if q.inbound {
 			return remote
@@ -536,10 +537,10 @@ func (s *Server) onVersion(p *Peer, m *Message) {
 		keepNew := initiator(p, v.NodeID) == min(s.nodeID, v.NodeID) &&
 			initiator(other, v.NodeID) != initiator(p, v.NodeID)
 		if !keepNew {
-			p.Close("conexão duplicada com o mesmo nó")
+			p.Close("duplicate connection to the same node")
 			return
 		}
-		other.Close("conexão duplicada com o mesmo nó")
+		other.Close("duplicate connection to the same node")
 	}
 	host, _, _ := net.SplitHostPort(p.conn.RemoteAddr().String())
 	p.mu.Lock()
@@ -563,23 +564,23 @@ func (s *Server) onVerack(p *Peer) {
 	nodeID, listen, height := p.ver.NodeID, p.listenAddr, p.height
 	p.mu.Unlock()
 
-	dir := "saída"
+	dir := "outbound"
 	if p.inbound {
-		dir = "entrada"
+		dir = "inbound"
 	}
-	s.event("peer", "conectado a %s (%s, altura %d)", p.addr, dir, height)
+	s.event("peer", "connected to %s (%s, height %d)", p.addr, dir, height)
 	if !p.inbound {
 		s.book.Good(p.addr, nodeID)
 		s.rebalance(p)
 	}
-	// Aprendemos onde esse nó escuta: vira candidato e é divulgado via addr.
+	// We learned where this node listens: it becomes a candidate and is advertised via addr.
 	if s.book.Add(listen, "peer:"+p.addr, false) {
 		s.relayAddrs([]string{listen}, p)
 	}
 	s.book.Good(listen, nodeID)
 	p.Send(newMessage(MsgGetAddr, nil))
 	s.maybeSync(p)
-	// Conta ao peer novo quais tx estão pendentes (como o BIP35 "mempool").
+	// Tell the new peer which txs are pending (like the BIP35 "mempool" message).
 	var items []InvItem
 	for _, id := range s.backend.MempoolIDs() {
 		if len(items) == MaxInvPerMsg {
@@ -608,14 +609,14 @@ func (s *Server) onAddr(p *Peer, m *Message) {
 		}
 	}
 	if len(fresh) > 0 {
-		s.event("discovery", "peer %s nos contou %d endereço(s) novo(s)", p.addr, len(fresh))
-		if len(msg.Addrs) <= 10 { // anúncios pequenos são repassados (gossip)
+		s.event("discovery", "peer %s told us about %d new address(es)", p.addr, len(fresh))
+		if len(msg.Addrs) <= 10 { // small announcements are relayed (gossip)
 			s.relayAddrs(fresh, p)
 		}
 	}
 }
 
-// relayAddrs repassa endereços novos para até 2 peers aleatórios.
+// relayAddrs relays new addresses to up to 2 random peers.
 func (s *Server) relayAddrs(addrs []string, except *Peer) {
 	peers := s.Peers()
 	rand.Shuffle(len(peers), func(i, j int) { peers[i], peers[j] = peers[j], peers[i] })
@@ -645,7 +646,7 @@ func (s *Server) updatePeerTip(p *Peer, height int64, workStr string) {
 	}
 }
 
-// maybeSync: se o peer tem mais trabalho acumulado, pedimos os blocos.
+// maybeSync: if the peer has more accumulated work, we request the blocks.
 func (s *Server) maybeSync(p *Peer) {
 	p.mu.Lock()
 	more := p.work.Cmp(s.backend.Tip().Work) > 0
@@ -655,8 +656,8 @@ func (s *Server) maybeSync(p *Peer) {
 	}
 }
 
-// sendGetBlocks envia nosso locator. Limitado para não repetir o mesmo pedido
-// em rajada (vários órfãos seguidos disparariam vários getblocks iguais).
+// sendGetBlocks sends our locator. Rate-limited so the same request is not
+// repeated in bursts (several orphans in a row would trigger several identical getblocks).
 func (s *Server) sendGetBlocks(p *Peer, force bool) {
 	loc := s.backend.Locator()
 	p.mu.Lock()
@@ -690,7 +691,7 @@ func (s *Server) onInv(p *Peer, m *Message) {
 			}
 		}
 	}
-	// Lote cheio = provavelmente há mais; ao receber o último, pedimos de novo.
+	// Full batch = there are probably more; when the last one arrives, we ask again.
 	if blocks == MaxInvPerMsg {
 		p.mu.Lock()
 		p.syncStop = msg.Items[len(msg.Items)-1].Hash
@@ -740,14 +741,14 @@ func (s *Server) onBlock(p *Peer, m *Message) {
 	p.markKnown(h)
 	res, err := s.backend.ProcessBlock(msg.Block, p.addr)
 	if err != nil {
-		s.event("reject", "bloco %s de %s rejeitado: %v", h.Short(), p.addr, err)
+		s.event("reject", "block %s from %s rejected: %v", h.Short(), p.addr, err)
 		return
 	}
 	switch res.Status {
 	case core.StatusOrphan:
-		// Não conhecemos o pai: pedimos ao peer o que falta a partir do
-		// nosso locator. É assim que um nó atrasado (ou de outra partição)
-		// descobre que precisa baixar um ramo inteiro.
+		// We do not know the parent: ask the peer for what is missing, starting
+		// from our locator. This is how a node that is behind (or from another
+		// partition) discovers it needs to download an entire branch.
 		s.sendGetBlocks(p, false)
 	case core.StatusNewTip:
 		s.AnnounceBlock(h, p)
@@ -775,7 +776,7 @@ func (s *Server) onTx(p *Peer, m *Message) {
 	case err == nil:
 		s.AnnounceTx(id, p)
 	case errors.Is(err, core.ErrOrphanTx):
-		// Chegou a filha antes do pai: pedimos o pai a quem nos mandou a filha.
+		// The child arrived before the parent: ask whoever sent us the child for the parent.
 		var want []InvItem
 		for _, parent := range s.backend.MissingParents(msg.Tx) {
 			want = append(want, InvItem{InvTx, parent})
@@ -786,8 +787,9 @@ func (s *Server) onTx(p *Peer, m *Message) {
 	}
 }
 
-// AnnounceBlock propaga (via inv) um bloco que virou ponta. Seção 5 do paper:
-// "novos blocos são transmitidos para todos os nós".
+// AnnounceBlock propagates (via inv) a block that became the tip. Section 5 of
+// the paper: "when a node finds a proof-of-work, it broadcasts the block to
+// all nodes".
 func (s *Server) AnnounceBlock(h core.Hash, except *Peer) {
 	s.announce(InvItem{InvBlock, h}, except)
 }

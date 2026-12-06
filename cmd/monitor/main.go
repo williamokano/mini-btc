@@ -1,15 +1,15 @@
-// Comando monitor: observador da rede (NÃO participa do P2P). Fica ligado a
-// todas as redes Docker, consulta a API HTTP de todos os nós e oferece:
+// Command monitor: a network observer (it does NOT take part in P2P). It is
+// attached to every Docker network, polls the HTTP API of every node and offers:
 //
-//	/              página da topologia em tempo real (SSE)
-//	/explorer/     o explorador, apontando para todos os nós via proxy
-//	/api/snapshot  estado agregado (nós, arestas, pontas, partições)
-//	/api/stream    o mesmo snapshot, empurrado a cada intervalo (Server-Sent Events)
-//	/api/nodes     lista de nós e suas URLs de proxy
-//	/node/{nome}/  proxy reverso para a API de cada nó
+//	/              real-time topology page (SSE)
+//	/explorer/     the explorer, pointed at every node via the proxy
+//	/api/snapshot  aggregated state (nodes, edges, tips, partitions)
+//	/api/stream    the same snapshot, pushed every interval (Server-Sent Events)
+//	/api/nodes     list of nodes and their proxy URLs
+//	/node/{name}/  reverse proxy to each node's API
 //
-// Ele descobre os nós resolvendo nomes DNS (ex.: os serviços "a", "b", "c" do
-// compose), como um "crawler" que enxerga todas as partições ao mesmo tempo.
+// It discovers nodes by resolving DNS names (e.g. the compose services "a", "b",
+// "c"), like a "crawler" that sees every partition at the same time.
 package main
 
 import (
@@ -53,12 +53,12 @@ type NodeView struct {
 	Hashrate   float64  `json:"hashrate"`
 	Blocks     int      `json:"blocks"`
 	Component  int      `json:"component"`
-	TipChanged int64    `json:"tipChanged"` // ms do último avanço de ponta
-	Warnings   []string `json:"warnings"`   // alertas de partição do nó (tipos)
+	TipChanged int64    `json:"tipChanged"` // ms of the last tip advance
+	Warnings   []string `json:"warnings"`   // the node's partition warnings (kinds)
 }
 
 type Edge struct {
-	From string `json:"from"` // quem discou (saída)
+	From string `json:"from"` // who dialed (outbound)
 	To   string `json:"to"`
 }
 
@@ -73,7 +73,7 @@ type Snapshot struct {
 	Time       int64       `json:"time"`
 	Nodes      []NodeView  `json:"nodes"`
 	Edges      []Edge      `json:"edges"`
-	Chains     []ChainView `json:"chains"` // ordenadas por trabalho (maior primeiro)
+	Chains     []ChainView `json:"chains"` // sorted by work (most first)
 	Components int         `json:"components"`
 }
 
@@ -84,18 +84,18 @@ type monitor struct {
 	client   *http.Client
 
 	mu      sync.RWMutex
-	known   map[string]*NodeView // por IP
+	known   map[string]*NodeView // by IP
 	snap    Snapshot
 	subs    map[chan []byte]struct{}
-	byName  map[string]string // nome -> IP (para o proxy)
-	tipSeen map[string]string // IP -> última ponta vista
+	byName  map[string]string // name -> IP (for the proxy)
+	tipSeen map[string]string // IP -> last tip seen
 }
 
 func main() {
-	listen := flag.String("listen", ":8080", "endereço HTTP")
-	targets := flag.String("targets", "a,b,c,late", "nomes DNS que resolvem para os nós")
-	port := flag.String("port", "8080", "porta da API HTTP dos nós")
-	interval := flag.Duration("interval", time.Second, "intervalo de coleta")
+	listen := flag.String("listen", ":8080", "HTTP address")
+	targets := flag.String("targets", "a,b,c,late", "DNS names that resolve to the nodes")
+	port := flag.String("port", "8080", "nodes' HTTP API port")
+	interval := flag.Duration("interval", time.Second, "polling interval")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[monitor] ")
@@ -131,16 +131,16 @@ func main() {
 	mux.HandleFunc("GET /api/stream", m.stream)
 	mux.HandleFunc("GET /node/{name}/", m.proxy)
 	mux.HandleFunc("POST /node/{name}/", m.proxy)
-	log.Printf("monitor em http://%s (alvos: %s)", *listen, *targets)
+	log.Printf("monitor at http://%s (targets: %s)", *listen, *targets)
 	log.Fatal(http.ListenAndServe(*listen, mux))
 }
 
-// stream: Server-Sent Events. O navegador mantém a conexão aberta e recebe
-// um snapshot novo a cada intervalo (e reconecta sozinho se cair).
+// stream: Server-Sent Events. The browser keeps the connection open and receives
+// a new snapshot every interval (and reconnects on its own if it drops).
 func (m *monitor) stream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming não suportado", 500)
+		http.Error(w, "streaming not supported", 500)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -174,7 +174,7 @@ func (m *monitor) proxy(w http.ResponseWriter, r *http.Request) {
 	ip, ok := m.byName[name]
 	m.mu.RUnlock()
 	if !ok {
-		http.Error(w, "nó desconhecido", 404)
+		http.Error(w, "unknown node", 404)
 		return
 	}
 	target, _ := url.Parse("http://" + net.JoinHostPort(ip, m.port))
@@ -199,7 +199,7 @@ type peersResp struct {
 }
 
 func (m *monitor) collect() {
-	// 1. descobre IPs pelos nomes DNS (nós antigos continuam, como offline)
+	// 1. discover IPs from the DNS names (old nodes remain, as offline)
 	for _, t := range m.targets {
 		ips, _ := net.LookupHost(strings.TrimSpace(t))
 		m.mu.Lock()
@@ -210,7 +210,7 @@ func (m *monitor) collect() {
 		}
 		m.mu.Unlock()
 	}
-	// 2. consulta todos em paralelo
+	// 2. poll all of them in parallel
 	m.mu.RLock()
 	ips := make([]string, 0, len(m.known))
 	for ip := range m.known {
@@ -265,8 +265,8 @@ func (m *monitor) collect() {
 		peerLists[s.NodeID] = r.peers.Peers
 		m.byName[s.Name] = r.ip
 	}
-	// Pontes têm um IP por rede: o mesmo nó aparece com 2+ IPs. Mantém uma
-	// entrada por NodeID (a de menor IP, estável) e esquece as demais.
+	// Bridges have one IP per network: the same node shows up with 2+ IPs. Keep
+	// one entry per NodeID (the lowest IP, which is stable) and forget the rest.
 	byID := map[string]string{}
 	for ip, n := range m.known {
 		if !n.Online || n.NodeID == "" {
@@ -295,13 +295,13 @@ func (m *monitor) collect() {
 	for ch := range m.subs {
 		select {
 		case ch <- data:
-		default: // cliente lento: pula este quadro
+		default: // slow client: skip this frame
 		}
 	}
 	m.mu.Unlock()
 }
 
-// knownID devolve o NodeID do nó com esse nome (se conhecido).
+// knownID returns the NodeID of the node with that name (if known).
 func (m *monitor) knownID(name string) string {
 	for _, n := range m.known {
 		if n.Name == name {
@@ -328,7 +328,7 @@ func buildSnapshot(known map[string]*NodeView, peerLists map[string][]p2p.PeerIn
 			ids[n.NodeID] = true
 		}
 	}
-	// arestas: cada conexão é vista pelos dois lados; usamos o lado de saída
+	// edges: each connection is seen from both sides; we use the outbound side
 	seen := map[string]bool{}
 	adj := map[string][]string{}
 	for id, peers := range peerLists {
@@ -350,7 +350,7 @@ func buildSnapshot(known map[string]*NodeView, peerLists map[string][]p2p.PeerIn
 			adj[to] = append(adj[to], from)
 		}
 	}
-	// componentes conexos = partições da rede
+	// connected components = network partitions
 	comp := map[string]int{}
 	for id := range ids {
 		if _, ok := comp[id]; ok {
@@ -398,7 +398,7 @@ func buildSnapshot(known map[string]*NodeView, peerLists map[string][]p2p.PeerIn
 	return snap
 }
 
-// natLess ordena "a-2" antes de "a-10".
+// natLess sorts "a-2" before "a-10".
 func natLess(a, b string) bool {
 	pa, pb := strings.LastIndex(a, "-"), strings.LastIndex(b, "-")
 	if pa > 0 && pb > 0 && a[:pa] == b[:pb] {

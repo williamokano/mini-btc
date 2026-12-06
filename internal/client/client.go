@@ -1,4 +1,4 @@
-// Package client é um cliente HTTP mínimo para a API do nó.
+// Package client is a minimal HTTP client for the node API.
 package client
 
 import (

@@ -37,32 +37,32 @@ func TestMempoolSurvivesRestartInDiskMode(t *testing.T) {
 	if _, err := n.SubmitTx(tx); err != nil {
 		t.Fatal(err)
 	}
-	n.Stop() // grava a mempool
+	n.Stop() // writes the mempool
 
 	again := nodeWithDir(t, dir, "disk")
 	defer again.Stop()
 	if !again.Mempool.Has(tx.ID()) {
-		t.Fatal("no modo disk a tx pendente deveria sobreviver ao reinício")
+		t.Fatal("in disk mode the pending tx should survive the restart")
 	}
 
 	mem := nodeWithDir(t, t.TempDir(), "memory")
 	defer mem.Stop()
 	if mem.Mempool.Len() != 0 {
-		t.Fatal("no modo memory a mempool começa vazia")
+		t.Fatal("in memory mode the mempool starts empty")
 	}
 }
 
 func TestMempoolDiskNeedsDataDir(t *testing.T) {
 	if _, err := New(Config{Params: core.TestParams, Mempool: "disk"}); err == nil {
-		t.Fatal("-mempool disk sem -datadir deveria falhar")
+		t.Fatal("-mempool disk without -datadir should fail")
 	}
 	if _, err := New(Config{Params: core.TestParams, Mempool: "redis"}); err == nil {
-		t.Fatal("modo desconhecido deveria falhar")
+		t.Fatal("an unknown mode should fail")
 	}
 }
 
-// Copiar o datadir "a quente" (sem Stop, sem checkpoint) equivale a puxar a
-// tomada: o que já passou pelo group commit tem de ser recuperado do WAL.
+// Copying the datadir "hot" (no Stop, no checkpoint) is like pulling the
+// plug: whatever already went through the group commit must be recovered from the WAL.
 func TestMempoolRecoveredFromWALAfterPowerLoss(t *testing.T) {
 	dir := t.TempDir()
 	alice, _ := wallet.New("alice")
@@ -78,7 +78,7 @@ func TestMempoolRecoveredFromWALAfterPowerLoss(t *testing.T) {
 	if _, err := n.SubmitTx(tx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond) // passa do group commit
+	time.Sleep(50 * time.Millisecond) // past the group commit
 
 	crash := t.TempDir()
 	for _, name := range []string{"blocks.jsonl", "mempool.jsonl", "mempool.wal"} {
@@ -91,6 +91,6 @@ func TestMempoolRecoveredFromWALAfterPowerLoss(t *testing.T) {
 	again := nodeWithDir(t, crash, "disk")
 	defer again.Stop()
 	if !again.Mempool.Has(tx.ID()) {
-		t.Fatal("a tx deveria ser recuperada do WAL após a 'queda de energia'")
+		t.Fatal("the tx should be recovered from the WAL after the 'power loss'")
 	}
 }

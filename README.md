@@ -1,170 +1,177 @@
+**English** | [Português (Brasil)](README.pt-BR.md)
+
 # mini-btc
 
-Uma implementação **funcional e educacional** do protocolo descrito no whitepaper do Bitcoin
-(Nakamoto, 2008), em Go, rodando numa **rede própria e isolada**: gênesis próprio, protocolo de
-fio próprio, sem contato com a rede Bitcoin real.
+A **working, educational** implementation of the protocol described in the Bitcoin whitepaper
+(Nakamoto, 2008), written in Go and running on its **own isolated network**: its own genesis block,
+its own wire protocol, and no contact with the real Bitcoin network.
 
-- Proof of Work com SHA-256 duplo, ajuste de dificuldade e "cadeia com mais trabalho".
-- Modelo UTXO com assinaturas Ed25519; recompensa de bloco (subsídio + taxas) com halving e maturidade.
-- Rede P2P real: descoberta por **DNS seed** + **gossip de endereços**, handshake,
-  sincronização por *block locator*, propagação por `inv`/`getdata`.
-- **Split-brain resolvido automaticamente**: quando partições se reencontram, todos
-  reorganizam para o ramo válido com mais trabalho acumulado.
-- **Mempool com cadeias não confirmadas** e pool de órfãs: numa reorg, as transações dos blocos
-  desfeitos voltam com todas as descendentes.
-- **Minerador separado** do nó, **CLI de carteira**, **carteira gráfica** (estilo MetaMask),
-  **gerador de carga**, **monitor de topologia em tempo real** e **explorador visual**.
-- **Mercado de taxas** (blocos limitados por política do minerador → fila e leilão por taxa/byte).
-- **Resiliência a partições**: várias pontes + seleção de peers por grupo de rede; **detector de
-  partição** (taxa de blocos, queda de peers), **canal secundário** ("beacon", ~1,5 KB por nó) que avisa
-  o lado menor, e **memória de gastos** na carteira contra gasto duplo acidental.
-- **Simulador** (`go run ./cmd/sim`): roteiros narrados passo a passo e ações que executam de verdade.
-- **Explicação animada** com teoria e código lado a lado: `docs/explicacao.html`.
+- Proof of Work with double SHA-256, difficulty adjustment and the "chain with the most work" rule.
+- UTXO model with Ed25519 signatures; block reward (subsidy + fees) with halving and maturity.
+- A real P2P network: discovery via **DNS seed** + **address gossip**, handshake,
+  *block locator* synchronization, propagation via `inv`/`getdata`.
+- **Split-brain resolved automatically**: when partitions meet again, every node
+  reorganizes onto the valid branch with the most accumulated work.
+- **Mempool with unconfirmed chains** and an orphan pool: on a reorg, the transactions from the
+  disconnected blocks come back together with all of their descendants.
+- **Miner separate** from the node, **wallet CLI**, **graphical wallet** (MetaMask-style),
+  **load generator**, **real-time topology monitor** and **visual explorer**.
+- **Fee market** (blocks capped by miner policy → a queue and an auction by fee/byte).
+- **Partition resilience**: multiple bridges + peer selection by network group; a **partition
+  detector** (block rate, peer loss), a **secondary channel** ("beacon", ~1.5 KB per node) that warns
+  the smaller side, and **spend memory** in the wallet against accidental double spends.
+- **Simulator** (`go run ./cmd/sim`): step-by-step narrated scenarios and actions that really execute.
+- **Animated explainer** with theory and code side by side: `docs/explanation.html` (Portuguese
+  version: `docs/explicacao.html`).
 
-Só biblioteca padrão do Go: nenhuma dependência externa.
+Go standard library only: no external dependencies.
+
+**Languages:** the code, the CLI and the log messages are in English. The documentation and the web
+UIs (simulator, monitor/explorer, graphical wallet) are available in English and Brazilian
+Portuguese; the UIs have an **EN / PT-BR** toggle.
 
 ---
 
-## Como rodar tudo
+## How to run everything
 
-### Pré-requisitos
+### Prerequisites
 
-- **Docker** com o plugin **Compose v2** (`docker compose version`).
-- **Go 1.22+**, só para o simulador e para rodar sem Docker (`go version`).
-- **Python 3**, usado pelos scripts de status e análise (`scripts/*.py`).
-- Portas livres em `127.0.0.1`: **18070** (simulador), **18080** (monitor/topologia/explorador) e
-  **18090** (carteira gráfica).
+- **Docker** with the **Compose v2** plugin (`docker compose version`).
+- **Go 1.22+**, only for the simulator and for running without Docker (`go version`).
+- **Python 3**, used by the status and analysis scripts (`scripts/*.py`).
+- Free ports on `127.0.0.1`: **18070** (simulator), **18080** (monitor/topology/explorer) and
+  **18090** (graphical wallet).
 
-### 1. Subir o laboratório
-
-```bash
-docker compose up -d --build                 # 3 ilhas isoladas (4 nós + 1 minerador cada) + monitor + beacon + carteira
-MEMPOOL=disk docker compose up -d --build    # igual, com a mempool persistida em disco (WAL)
-./scripts/status.sh                          # estado de todos os nós
-```
-
-As ilhas nascem **isoladas** (split-brain proposital). Para uni-las:
+### 1. Start the lab
 
 ```bash
-./scripts/merge.sh a b && ./scripts/merge.sh c a   # 2 pontes por par (3º argumento muda: merge.sh a b 3)
+docker compose up -d --build                 # 3 isolated islands (4 nodes + 1 miner each) + monitor + beacon + wallet
+MEMPOOL=disk docker compose up -d --build    # same, with the mempool persisted to disk (WAL)
+./scripts/status.sh                          # state of every node
 ```
 
-### 2. Subir o simulador
-
-O simulador roda **na sua máquina**, fora do Docker, porque ele comanda o Docker. Rode na raiz do repositório:
+The islands start out **isolated** (deliberate split-brain). To join them:
 
 ```bash
-go run ./cmd/sim                      # painel em http://localhost:18070
-go run ./cmd/sim -listen 127.0.0.1:9000 -dir /caminho/do/repo   # outra porta / outro diretório
-go run ./cmd/sim -list                # lista os roteiros
-go run ./cmd/sim -run pontes          # roteiro no terminal (ENTER a cada passo)
-go run ./cmd/sim -run gasto-duplo -auto   # roteiro no terminal, sem pausas
+./scripts/merge.sh a b && ./scripts/merge.sh c a   # 2 bridges per pair (a 3rd argument changes it: merge.sh a b 3)
 ```
 
-Para deixá-lo rodando em segundo plano:
+### 2. Start the simulator
+
+The simulator runs **on your machine**, outside Docker, because it drives Docker. Run it from the repository root:
+
+```bash
+go run ./cmd/sim                      # dashboard at http://localhost:18070
+go run ./cmd/sim -listen 127.0.0.1:9000 -dir /path/to/repo   # another port / another directory
+go run ./cmd/sim -list                # list the scenarios
+go run ./cmd/sim -run bridges          # scenario in the terminal (ENTER at each step)
+go run ./cmd/sim -run double-spend -auto   # scenario in the terminal, without pauses
+```
+
+To keep it running in the background:
 
 ```bash
 go build -o bin/sim ./cmd/sim && nohup bin/sim > /tmp/minibtc-sim.log 2>&1 &
-pkill -x sim                          # para o simulador
+pkill -x sim                          # stop the simulator
 ```
 
-No painel: escolha o roteiro, avance com **▶ próximo passo** (a narração aparece no quadro laranja) ou
-ligue o **automático**. As **ações avulsas** executam na hora, e o log mostra cada comando. A topologia
-ao vivo fica à direita. O roteiro `tres-ilhas` recria o laboratório do zero; os outros partem de uma
-rede unificada (passo acima).
+In the dashboard: pick a scenario and advance with **▶ next step** (the narration shows up in the orange box) or
+turn on **automatic** mode. The **standalone actions** run immediately, and the log shows every command. The live
+topology is on the right. The `three-islands` scenario recreates the lab from scratch; the others start from a
+unified network (step above).
 
-### 3. Abrir as páginas
+### 3. Open the pages
 
-| endereço | o que é |
+| address | what it is |
 |---|---|
-| http://localhost:18070 | simulador (roteiros + ações) |
-| http://localhost:18080 | topologia P2P em tempo real |
-| http://localhost:18080/explorer/ | explorador: blocos, forks, mempool (a fila), saldos, busca por txid/altura |
-| http://localhost:18090 | carteira gráfica (contas dos mineradores e as que você criar) |
-| `docs/explicacao.html` | explicação animada (abra o arquivo no navegador) |
+| http://localhost:18070 | simulator (scenarios + actions) |
+| http://localhost:18080 | real-time P2P topology |
+| http://localhost:18080/explorer/ | explorer: blocks, forks, mempool (the queue), balances, search by txid/height |
+| http://localhost:18090 | graphical wallet (the miners' accounts and any you create) |
+| `docs/explanation.html` | animated explainer (open the file in your browser; Portuguese: `docs/explicacao.html`) |
 
-### 4. Carteira local (fora do Docker), opcional
+### 4. Local wallet (outside Docker), optional
 
 ```bash
 go build -o bin/walletd ./cmd/walletd
-bin/walletd -node http://localhost:18080/node/a-1 -listen 127.0.0.1:18091   # ligada ao nó a-1 via monitor
+bin/walletd -node http://localhost:18080/node/a-1 -listen 127.0.0.1:18091   # connected to node a-1 through the monitor
 ```
 
-As chaves ficam em `~/.minibtc/wallets`. O endereço `http://localhost:18080/node/<nome>` é o proxy do
-monitor para qualquer nó (os nós não publicam portas próprias).
+Keys are stored in `~/.minibtc/wallets`. The address `http://localhost:18080/node/<name>` is the
+monitor's proxy to any node (the nodes do not publish ports of their own).
 
-### 5. Desligar
+### 5. Shut down
 
 ```bash
-pkill -x sim                                   # simulador
-docker compose --profile late down             # laboratório (mantém o volume de carteiras)
-docker compose --profile late down -v          # laboratório + carteiras do Docker
+pkill -x sim                                   # simulator
+docker compose --profile late down             # lab (keeps the wallets volume)
+docker compose --profile late down -v          # lab + Docker wallets
 ```
 
-### Atalhos
+### Shortcuts
 
 ```bash
-./scripts/experiment.sh        # roteiro clássico das 3 ilhas no terminal (~6 min)
-./scripts/rolling-update.sh    # atualiza a imagem de todos os nós sem perder a cadeia
-go test -race ./...            # testes
+./scripts/experiment.sh        # classic 3-island scenario in the terminal (~6 min)
+./scripts/rolling-update.sh    # update the image of every node without losing the chain
+go test -race ./...            # tests
 ```
 
-### O laboratório (3 ilhas, 13 nós)
+### The lab (3 islands, 13 nodes)
 
 ```
- net_a: a-1 … a-4 + miner-a (1 thread)   paga alice, carol
- net_b: b-1 … b-4 + miner-b (2 threads)  paga bob, dave
- net_c: c-1 … c-4 + miner-c (1 thread)   paga erin, frank
- late-1 (net_a, entra por último)
- monitor (observa as 3 redes; não faz P2P)   beacon (canal secundário; não faz P2P)
- walletd (carteira gráfica)
+ net_a: a-1 … a-4 + miner-a (1 thread)   pays alice, carol
+ net_b: b-1 … b-4 + miner-b (2 threads)  pays bob, dave
+ net_c: c-1 … c-4 + miner-c (1 thread)   pays erin, frank
+ late-1 (net_a, joins last)
+ monitor (watches the 3 networks; no P2P)   beacon (secondary channel; no P2P)
+ walletd (graphical wallet)
 ```
 
-Mais nós: `docker compose up -d --scale a=9 --scale b=8 --scale c=8` (o experimento original usou 26).
+More nodes: `docker compose up -d --scale a=9 --scale b=8 --scale c=8` (the original experiment used 26).
 
-| Fase | O que acontece |
+| Phase | What happens |
 |---|---|
-| 0 · tronco comum (`TRUNK=60`) | as ilhas começam unidas por pontes e formam uma história comum |
-| 1 · split-brain triplo (`ISOLATED=90`) | pontes removidas: 3 partições, 3 cadeias concorrentes |
-| 2 · A + B (`AB=90`) | `a-1` entra na `net_b`; a cadeia de menos trabalho reorganiza. A ilha C recebe muitas tx (txgen) |
-| 3 · C entra | `c-1` entra na `net_a`; C reorganiza e as tx dos blocos desfeitos **voltam à mempool** e se espalham |
-| 4 · retardatário | `late-1` sobe do gênesis, acha a rede pelo DNS seed e sincroniza |
+| 0 · common trunk (`TRUNK=60`) | the islands start joined by bridges and build a common history |
+| 1 · triple split-brain (`ISOLATED=90`) | bridges removed: 3 partitions, 3 competing chains |
+| 2 · A + B (`AB=90`) | `a-1` joins `net_b`; the chain with less work reorganizes. Island C receives lots of tx (txgen) |
+| 3 · C joins | `c-1` joins `net_a`; C reorganizes and the tx from the disconnected blocks **return to the mempool** and spread |
+| 4 · latecomer | `late-1` starts from genesis, finds the network through the DNS seed and syncs |
 
-### O simulador
+### The simulator
 
-`go run ./cmd/sim` roda **na sua máquina** (ele comanda o Docker) e abre um painel em
-http://localhost:18070, com a topologia ao lado:
+`go run ./cmd/sim` runs **on your machine** (it drives Docker) and opens a dashboard at
+http://localhost:18070, with the topology alongside:
 
-| roteiro | o que mostra |
+| scenario | what it shows |
 |---|---|
-| `tres-ilhas` | descoberta, split-brain triplo, reconciliação e um nó novo sincronizando do gênesis |
-| `split-e-reorg` | três ramos com tx próprias; A+B se juntam; MUITAS tx em C **não** a fazem vencer; hashrate faz; A+B reorganizam |
-| `pontes` | uma ponte por par = ponto único de falha; duas = rebalanceamento sem split |
-| `gasto-duplo` | a mesma moeda gasta em duas ilhas; só uma sobrevive; alertas do lado menor |
-| `mercado-de-taxas` | fila com blocos de 50 tx; taxa alta x baixa; análise de espera |
+| `three-islands` | discovery, triple split-brain, reconciliation and a new node syncing from genesis |
+| `split-and-reorg` | three branches with their own tx; A+B join; LOTS of tx on C do **not** make it win; hashrate does; A+B reorganize |
+| `bridges` | one bridge per pair = single point of failure; two = rebalancing without a split |
+| `double-spend` | the same coin spent on two islands; only one survives; alerts on the smaller side |
+| `fee-market` | queue with 50-tx blocks; high vs. low fee; waiting-time analysis |
 
-No modo automático ou **um passo por vez**, cada passo é narrado. As ações avulsas (separar/unir,
-adicionar/derrubar nó, transações, pausar/reforçar mineradores, gasto duplo...) também executam de verdade.
-No terminal: `go run ./cmd/sim -list` e `go run ./cmd/sim -run pontes`.
+In automatic mode or **one step at a time**, every step is narrated. The standalone actions (split/join,
+add/kill a node, transactions, pause/boost miners, double spend...) also really execute.
+In the terminal: `go run ./cmd/sim -list` and `go run ./cmd/sim -run bridges`.
 
-`TRUNK=0 ./scripts/experiment.sh` faz as ilhas nascerem isoladas desde o gênesis. Nesse caso, toda
-tx da ilha C gasta moedas que só existem na C e morre no merge, e isso é o comportamento correto.
+`TRUNK=0 ./scripts/experiment.sh` makes the islands start isolated from genesis. In that case, every
+tx on island C spends coins that exist only on C and dies at the merge, and that is the correct behavior.
 
-Cada ilha tem seu **DNS seed**: o alias de rede `seed`. O DNS embutido do Docker responde `seed` com o
-IP de todos os containers que têm esse alias, como um DNS seed do Bitcoin responde com vários IPs.
-Um merge é só `docker network connect --alias seed` de um nó-ponte (`./scripts/merge.sh a b`). O resto
-acontece sozinho: os nós reconsultam o seed, se acham, comparam trabalho acumulado e reorganizam.
+Each island has its own **DNS seed**: the network alias `seed`. Docker's embedded DNS answers `seed` with the
+IPs of every container that has that alias, just as a Bitcoin DNS seed answers with several IPs.
+A merge is just a `docker network connect --alias seed` of a bridge node (`./scripts/merge.sh a b`). The rest
+happens on its own: the nodes re-query the seed, find each other, compare accumulated work and reorganize.
 
-Cada nó abre no máximo **8 conexões de saída** e aceita até 32 de entrada. O AddrBook guarda até 2000
-endereços. Com 26 nós, a rede vira uma malha parcial com grau médio ~9.
+Each node opens at most **8 outbound connections** and accepts up to 32 inbound. The AddrBook holds up to 2000
+addresses. With 26 nodes, the network becomes a partial mesh with an average degree of ~9.
 
-### Carteiras
+### Wallets
 
-**Gráfica** (http://localhost:18090): crie, importe e remova contas, veja o saldo **em tempo real**
-separado em *disponível* (≥ N confirmações, configurável), *confirmando* (x/N), *pendente* (mempool) e
-*imaturo* (recompensa antes de 10 blocos), com o histórico e o risco de reversão pela fórmula do §11.
-Também dá para enviar para outra conta ou endereço. As chaves ficam no volume `wallets` (as mesmas da
-CLI e dos mineradores); o nó só recebe transações assinadas.
+**Graphical** (http://localhost:18090): create, import and remove accounts, and see the balance **in real time**
+broken down into *available* (≥ N confirmations, configurable), *confirming* (x/N), *pending* (mempool) and
+*immature* (reward before 10 blocks), with the history and the reversal risk from the §11 formula.
+You can also send to another account or address. Keys live in the `wallets` volume (the same ones used by the
+CLI and the miners); the node only ever receives signed transactions.
 
 **CLI**:
 
@@ -176,7 +183,7 @@ docker compose run --rm wallet show zoe -private
 docker compose run --rm --entrypoint txgen wallet -node http://c:8080 -from bob,dave -rate 40 -duration 2m
 ```
 
-### Sem Docker
+### Without Docker
 
 ```bash
 go build -o bin/ ./cmd/...
@@ -188,152 +195,152 @@ bin/walletd -node http://localhost:8001 -listen 127.0.0.1:18090 &
 
 ---
 
-## Mempool: memória ou disco (WAL)
+## Mempool: memory or disk (WAL)
 
-| modo | como ativar | comportamento |
+| mode | how to enable | behavior |
 |---|---|---|
-| `memory` (padrão) | `-mempool memory` | tx pendentes vivem só na RAM; reiniciar o nó as perde |
-| `disk` | `-mempool disk -datadir DIR` (ou `MEMPOOL=disk docker compose up -d`) | **write-ahead log**: cada mudança vai para `DIR/mempool.wal` na hora em que acontece; checkpoints periódicos em `DIR/mempool.jsonl` |
+| `memory` (default) | `-mempool memory` | pending tx live only in RAM; restarting the node loses them |
+| `disk` | `-mempool disk -datadir DIR` (or `MEMPOOL=disk docker compose up -d`) | **write-ahead log**: every change goes to `DIR/mempool.wal` as it happens; periodic checkpoints to `DIR/mempool.jsonl` |
 
-Como funciona o modo `disk` (`internal/core/mempool_wal.go`):
+How `disk` mode works (`internal/core/mempool_wal.go`):
 
-- **WAL:** uma linha por evento, `add` (tx entrou) ou `del` (minerada, conflitante, inválida após reorg).
-  Num bloco, a mempool registra só a **diferença**, não a mempool inteira.
-- **Group commit:** os registros vão para um buffer e são gravados e sincronizados (`fsync`) em lote a
-  cada `-mempool-fsync` (padrão 200 ms). Uma queda perde no máximo esse intervalo. Com
-  `-mempool-fsync 0` o `fsync` é feito a cada registro: durabilidade máxima, vazão menor.
-- **Checkpoint** (a cada 60 s, ou 50 mil registros, e ao desligar): o WAL é rotacionado (`.old`), o
-  estado completo é gravado atomicamente e o `.old` é apagado, sem travar a mempool.
-- **Recuperação:** checkpoint + `wal.old` + `wal`, reaplicados em ordem. O replay é idempotente, então
-  uma queda em qualquer ponto é segura, e uma linha cortada no fim é ignorada. Depois, cada tx é
-  **revalidada** contra a cadeia atual, em ordem pai→filha.
-- **Órfãs** ficam só no checkpoint; se se perderem numa queda, o nó pede o pai de novo quando a filha voltar.
+- **WAL:** one line per event, `add` (tx entered) or `del` (mined, conflicting, invalid after a reorg).
+  On a block, the mempool records only the **difference**, not the whole mempool.
+- **Group commit:** records go into a buffer and are written and synced (`fsync`) in batches every
+  `-mempool-fsync` (default 200 ms). A crash loses at most that interval. With
+  `-mempool-fsync 0`, `fsync` runs on every record: maximum durability, lower throughput.
+- **Checkpoint** (every 60 s, or 50 thousand records, and on shutdown): the WAL is rotated (`.old`), the
+  full state is written atomically and the `.old` file is deleted, without locking the mempool.
+- **Recovery:** checkpoint + `wal.old` + `wal`, replayed in order. Replay is idempotent, so
+  a crash at any point is safe, and a truncated last line is ignored. Afterwards, every tx is
+  **revalidated** against the current chain, in parent→child order.
+- **Orphans** live only in the checkpoint; if they are lost in a crash, the node requests the parent again when the child comes back.
 
-Para usar um banco (SQLite, bbolt...), basta implementar `core.MempoolJournal` (`RecordAdd`/`RecordDel`)
-e o armazenamento do checkpoint.
+To use a database (SQLite, bbolt...), just implement `core.MempoolJournal` (`RecordAdd`/`RecordDel`)
+and the checkpoint storage.
 
-## Partições: o que pode dar errado e as defesas
+## Partitions: what can go wrong and the defenses
 
-Durante uma partição cada lado tem uma história válida. Na reconciliação vence a de **mais trabalho**,
-e transações do lado perdedor que conflitam com o vencedor **somem**, com qualquer número de
-confirmações. No laboratório, alice viu 15 confirmações e perdeu (roteiro `gasto-duplo`). É o teorema CAP:
-o Bitcoin escolhe disponibilidade com consistência eventual.
+During a partition each side has a valid history. At reconciliation the one with **the most work** wins,
+and transactions on the losing side that conflict with the winner **vanish**, regardless of how many
+confirmations they had. In the lab, alice saw 15 confirmations and lost (scenario `double-spend`). This is the CAP theorem:
+Bitcoin chooses availability with eventual consistency.
 
-| defesa | protege | onde |
+| defense | protects | where |
 |---|---|---|
-| várias pontes + diversidade de grupos de rede (`/16`) | a rede | `scripts/merge.sh`, `p2p/server.go: maintainConnections, rebalance` |
-| detector: taxa de blocos improvável (Poisson) e queda de peers | quem recebe | `node/partition.go` → `warnings` em `/api/status` |
-| canal secundário "beacon": cada nó publica altura, trabalho, cabeçalho da ponta (PoW verificável) e block locator | quem recebe (avisa em ~20 s, diz desde quando diverge e por quê) | `node/beacon.go`, `cmd/beacon` |
-| carteira exige 3× confirmações quando há alerta | quem recebe | `cmd/walletd` |
-| memória de gastos (nunca reutilizar moeda já gasta por esta carteira) | o pagador honesto | `cmd/walletd/spent.go` |
+| multiple bridges + network-group diversity (`/16`) | the network | `scripts/merge.sh`, `p2p/server.go: maintainConnections, rebalance` |
+| detector: improbable block rate (Poisson) and peer loss | the recipient | `node/partition.go` → `warnings` in `/api/status` |
+| "beacon" secondary channel: each node publishes height, work, tip header (verifiable PoW) and block locator | the recipient (warns within ~20 s, says since when and why it diverges) | `node/beacon.go`, `cmd/beacon` |
+| wallet requires 3× the confirmations while there is an alert | the recipient | `cmd/walletd` |
+| spend memory (never reuse a coin this wallet has already spent) | the honest payer | `cmd/walletd/spent.go` |
 
-## Mercado de taxas
+## Fee market
 
-Os mineradores usam `-max-txs 50` (política, como o `blockmaxweight` do Core; o consenso aceita 1000).
-Com mais demanda que espaço, a mempool vira fila e os blocos levam primeiro a maior taxa/byte (pais
-sempre antes das filhas). Medido com 20 tx/s, sendo 20% pagando 50× mais: **taxa alta, mediana de 2 blocos
-(5 s); taxa baixa, mediana de 10 blocos (60 s), p90 de 20 blocos.** `scripts/feemarket.py` faz a análise a
-partir do log do `txgen` (`-log`).
+The miners use `-max-txs 50` (a policy, like Core's `blockmaxweight`; consensus accepts 1000).
+With more demand than space, the mempool becomes a queue and blocks take the highest fee/byte first (parents
+always before children). Measured at 20 tx/s, with 20% paying 50× more: **high fee, median of 2 blocks
+(5 s); low fee, median of 10 blocks (60 s), p90 of 20 blocks.** `scripts/feemarket.py` runs the analysis
+from the `txgen` log (`-log`).
 
 ## Scripts
 
-| script | para quê |
+| script | purpose |
 |---|---|
-| `experiment.sh` | roteiro clássico das 3 ilhas no terminal |
-| `cenario.sh` | fases do cenário "a menor vira a principal" (`split`, `ab`, `c-load`, `c-power`, `c-merge`, `restore`) |
-| `merge.sh a b [K]` / `split.sh a b` / `bridges.sh` | pontes entre ilhas |
-| `rolling-update.sh` | atualiza a imagem de todos os nós **sem perder a cadeia**, uma ilha por vez |
-| `status.sh` / `snap.py` | estado via monitor; esperar ilhas unidas ou nó sincronizado |
-| `feemarket.py` | análise de espera por nível de taxa |
+| `experiment.sh` | classic 3-island scenario in the terminal |
+| `scenario.sh` | phases of the "the smaller one becomes the main chain" scenario (`split`, `ab`, `c-load`, `c-power`, `c-merge`, `restore`) |
+| `merge.sh a b [K]` / `split.sh a b` / `bridges.sh` | bridges between islands |
+| `rolling-update.sh` | updates the image of every node **without losing the chain**, one island at a time |
+| `status.sh` / `snap.py` | state via the monitor; wait for islands to be joined or a node to be synced |
+| `feemarket.py` | waiting-time analysis per fee level |
 
-## Estrutura
+## Layout
 
 ```
 cmd/
-  node/     nó completo: valida, guarda, conversa com peers, serve API + explorador
-  miner/    minerador: getblocktemplate -> coinbase -> merkle -> nonces -> submitblock
-  wallet/   CLI de carteiras (new, list, show, balance, send, label)
-  walletd/  carteira gráfica (chaves locais, estado em tempo real via SSE)
-  txgen/    gerador de carga (fan-out de UTXOs, dois níveis de taxa, log JSONL)
-  beacon/   canal secundário de detecção de partição
-  sim/      simulador: roteiros passo a passo + ações reais (roda no host)
-  monitor/  observador de todas as redes: topologia ao vivo (SSE) + proxy para o explorador
+  node/     full node: validates, stores, talks to peers, serves the API + explorer
+  miner/    miner: getblocktemplate -> coinbase -> merkle -> nonces -> submitblock
+  wallet/   wallet CLI (new, list, show, balance, send, label)
+  walletd/  graphical wallet (local keys, real-time state via SSE)
+  txgen/    load generator (UTXO fan-out, two fee levels, JSONL log)
+  beacon/   secondary partition-detection channel
+  sim/      simulator: step-by-step scenarios + real actions (runs on the host)
+  monitor/  observer of every network: live topology (SSE) + proxy to the explorer
 internal/
-  core/     consenso: hash, PoW, tx, bloco, merkle, UTXO, árvore de blocos, reorg, txindex, mempool, store
-  p2p/      rede: mensagens, AddrBook, peers, descoberta, sync, relay, tx órfãs
-  node/     cola core + p2p; API HTTP; explorador embutido (ui/index.html)
-  wallet/   chaves Ed25519, carteiras com nome, montagem/assinatura de tx
-  client/   cliente HTTP mínimo
-docs/       explicacao.html (animada) · FUTURO.md (PoS, smart contracts, Lightning)
+  core/     consensus: hash, PoW, tx, block, merkle, UTXO, block tree, reorg, txindex, mempool, store
+  p2p/      network: messages, AddrBook, peers, discovery, sync, relay, orphan tx
+  node/     glues core + p2p; HTTP API; embedded explorer (ui/index.html)
+  wallet/   Ed25519 keys, named wallets, tx building/signing
+  client/   minimal HTTP client
+docs/       explanation.html / explicacao.html (animated, EN / PT-BR) · FUTURE.md / FUTURO.md (PoS, smart contracts, Lightning)
 scripts/    experiment.sh · merge.sh · split.sh · status.sh · snap.py
 ```
 
-## Como funciona (resumo)
+## How it works (summary)
 
-| Pergunta | Resposta curta | Onde |
+| Question | Short answer | Where |
 |---|---|---|
-| Como um nó novo acha os outros? | Consulta o DNS seed, conecta, pede `getaddr`, aprende mais endereços. Um laço a cada 2 s mantém até 8 conexões de saída, com backoff exponencial. | `p2p/server.go: maintainConnections, querySeeds, onAddr` |
-| Como ele baixa a cadeia? | O handshake `version` traz o trabalho acumulado do peer. Se for maior: `getblocks(locator)` → `inv` (até 500 hashes) → `getdata` → `block`, repetindo até alcançar. | `core/chain.go: Locator, BlocksAfter`; `p2p/server.go: maybeSync, onInv, onBlock` |
-| Como confia no que baixou? | Não confia: valida tudo localmente (PoW, dificuldade, timestamps, merkle, assinaturas, gasto duplo, valor da coinbase). | `core/block.go: CheckSanity`; `core/utxo.go: connectBlock` |
-| Qual cadeia vale? | A válida com **mais trabalho acumulado**, não a com mais blocos. Em empate, vale a vista primeiro. | `core/chain.go: activateBestChain` |
-| Como troca de cadeia? | Acha o ancestral comum, desfaz blocos (dados de undo), aplica os novos validando tudo. Se algo falhar, marca o ramo inválido e volta. | `core/chain.go: reorganize` |
-| E as tx dos blocos desfeitos? | Voltam à mempool com as descendentes (cadeias não confirmadas), em ordem pai→filha, e são reanunciadas. As que gastavam saídas inexistentes no novo ramo caem. | `core/mempool.go: Update`; `node/node.go: ProcessBlock` |
-| E se a filha chegar antes do pai? | Vira órfã; o nó pede o pai ao peer e adota a filha quando ele chega. | `core/mempool.go: Add, adoptOrphans`; `p2p/server.go: onTx` |
-| Quem minera? | Processo separado: pede `/api/template` (pais antes de filhas, por taxa/byte), monta coinbase + merkle, testa nonces, aborta se a ponta mudar, envia `/api/block`. | `cmd/miner/main.go` |
+| How does a new node find the others? | It queries the DNS seed, connects, sends `getaddr` and learns more addresses. A loop every 2 s maintains up to 8 outbound connections, with exponential backoff. | `p2p/server.go: maintainConnections, querySeeds, onAddr` |
+| How does it download the chain? | The `version` handshake carries the peer's accumulated work. If it is higher: `getblocks(locator)` → `inv` (up to 500 hashes) → `getdata` → `block`, repeating until it catches up. | `core/chain.go: Locator, BlocksAfter`; `p2p/server.go: maybeSync, onInv, onBlock` |
+| How does it trust what it downloaded? | It doesn't: it validates everything locally (PoW, difficulty, timestamps, merkle, signatures, double spends, coinbase value). | `core/block.go: CheckSanity`; `core/utxo.go: connectBlock` |
+| Which chain counts? | The valid one with **the most accumulated work**, not the one with the most blocks. On a tie, the one seen first wins. | `core/chain.go: activateBestChain` |
+| How does it switch chains? | It finds the common ancestor, disconnects blocks (undo data) and connects the new ones, validating everything. If anything fails, it marks the branch invalid and rolls back. | `core/chain.go: reorganize` |
+| What about the tx from disconnected blocks? | They return to the mempool along with their descendants (unconfirmed chains), in parent→child order, and are re-announced. Those that spent outputs that do not exist on the new branch are dropped. | `core/mempool.go: Update`; `node/node.go: ProcessBlock` |
+| What if the child arrives before the parent? | It becomes an orphan; the node asks the peer for the parent and adopts the child when the parent arrives. | `core/mempool.go: Add, adoptOrphans`; `p2p/server.go: onTx` |
+| Who mines? | A separate process: it requests `/api/template` (parents before children, by fee/byte), builds the coinbase + merkle root, tries nonces, aborts if the tip changes, and sends `/api/block`. | `cmd/miner/main.go` |
 
-### API HTTP do nó
+### Node HTTP API
 
-| Método | Rota | Para quê |
+| Method | Route | Purpose |
 |---|---|---|
-| GET | `/` | explorador visual |
-| GET | `/api/status` | altura, ponta, trabalho, dificuldade, hashrate estimado, peers |
-| GET | `/api/template` / POST `/api/block` | getblocktemplate / submitblock (minerador) |
-| POST | `/api/tx` | envia transação assinada |
-| GET | `/api/tree?depth=N` | árvore de blocos, incluindo forks |
-| GET | `/api/block/{hash}`, `/api/block-at/{altura}` | detalhes de bloco |
-| GET | `/api/address/{addr}` | UTXOs e saldo |
-| GET | `/api/address/{addr}/wallet` | UTXOs com confirmações, pendentes na mempool, histórico (carteiras) |
-| GET | `/api/tx/{txid}` | onde está a tx: mempool (taxa/byte, espera) ou bloco (altura, confirmações) |
-| GET | `/api/blocks?limit=N` | resumo dos blocos: tx, taxas, recompensa, minerador, faixa de taxa/byte |
-| GET | `/api/balances` · `/api/mempool` · `/api/peers` · `/api/events?since=N` | explorador |
-| POST | `/api/addnode` · `/api/label` | conexão manual · rótulo cosmético de endereço |
+| GET | `/` | visual explorer |
+| GET | `/api/status` | height, tip, work, difficulty, estimated hashrate, peers |
+| GET | `/api/template` / POST `/api/block` | getblocktemplate / submitblock (miner) |
+| POST | `/api/tx` | submit a signed transaction |
+| GET | `/api/tree?depth=N` | block tree, including forks |
+| GET | `/api/block/{hash}`, `/api/block-at/{height}` | block details |
+| GET | `/api/address/{addr}` | UTXOs and balance |
+| GET | `/api/address/{addr}/wallet` | UTXOs with confirmations, pending in the mempool, history (wallets) |
+| GET | `/api/tx/{txid}` | where the tx is: mempool (fee/byte, wait) or block (height, confirmations) |
+| GET | `/api/blocks?limit=N` | block summary: tx, fees, reward, miner, fee/byte range |
+| GET | `/api/balances` · `/api/mempool` · `/api/peers` · `/api/events?since=N` | explorer |
+| POST | `/api/addnode` · `/api/label` | manual connection · cosmetic address label |
 
-### Parâmetros da rede de laboratório (`core.DevParams`)
+### Lab network parameters (`core.DevParams`)
 
 | | mini-btc | Bitcoin |
 |---|---|---|
-| tempo-alvo por bloco | 10 s | 10 min |
-| ajuste de dificuldade | a cada 10 blocos (máx. 4×) | a cada 2016 blocos (máx. 4×) |
-| recompensa / halving | 50 / 1000 blocos (emissão total ~100 mil) | 50 / 210 000 blocos (21 milhões) |
-| maturidade da coinbase | 10 blocos | 100 blocos |
-| criptografia | SHA-256d + Ed25519 | SHA-256d + ECDSA/Schnorr secp256k1 |
+| target time per block | 10 s | 10 min |
+| difficulty adjustment | every 10 blocks (max. 4×) | every 2016 blocks (max. 4×) |
+| reward / halving | 50 / 1000 blocks (total issuance ~100 thousand) | 50 / 210,000 blocks (21 million) |
+| coinbase maturity | 10 blocks | 100 blocks |
+| cryptography | SHA-256d + Ed25519 | SHA-256d + ECDSA/Schnorr secp256k1 |
 
-## Quão complexo é?
+## How complex is it?
 
-A **ideia** do whitepaper é pequena. O que torna um nó real grande (o Bitcoin Core tem centenas de
-milhares de linhas) é a **robustez adversarial**. A tabela completa está na seção 10 do explicador.
+The whitepaper's **idea** is small. What makes a real node large (Bitcoin Core has hundreds of
+thousands of lines) is **adversarial robustness**. The full table is in section 10 of the explainer.
 
-- **Simplificado:** sem linguagem de script (1 saída = 1 endereço), formato JSON no fio, limite de
-  bloco por número de tx, `bestCandidate` O(n), histórico por varredura (sem índice por endereço),
-  chaves da carteira sem criptografia em repouso, mempool em memória por padrão (`-mempool disk`
-  persiste), sem retransmissão automática de tx pendentes pela carteira.
-- **Ausente:** headers-first, compact blocks, banimento por mau comportamento, proteção anti-eclipse
-  (buckets new/tried), LevelDB para UTXO, pruning, SegWit/Taproot, RBF, estimativa de taxa.
+- **Simplified:** no script language (1 output = 1 address), JSON wire format, block
+  limit by number of tx, O(n) `bestCandidate`, history by scanning (no address index),
+  wallet keys not encrypted at rest, in-memory mempool by default (`-mempool disk`
+  persists it), no automatic rebroadcast of pending tx by the wallet.
+- **Missing:** headers-first, compact blocks, banning for misbehavior, anti-eclipse protection
+  (new/tried buckets), LevelDB for the UTXO set, pruning, SegWit/Taproot, RBF, fee estimation.
 
-## Testes
+## Tests
 
 ```bash
 go test -race ./...
 ```
 
-- `internal/core`: target compacto, PoW, gasto e gasto duplo, assinatura forjada, maturidade, coinbase
-  pagando a mais, reorg para o ramo de maior trabalho, empate, ramo inválido com mais trabalho ignorado,
-  órfãos fora de ordem, dificuldade, locator; mempool com cadeia não confirmada e ordem topológica,
-  órfã adotada quando o pai chega, **reorg devolvendo pai + filha + neta** (mineráveis em seguida),
-  tx que gasta coinbase do ramo perdedor descartada, txindex e histórico atravessando reorg.
-- `internal/node` (integração, TCP de verdade): split-brain com 4 nós e nó retardatário sincronizando
-  1200 blocos.
+- `internal/core`: compact target, PoW, spend and double spend, forged signature, maturity, coinbase
+  overpaying, reorg to the branch with the most work, tie, invalid branch with more work ignored,
+  out-of-order orphans, difficulty, locator; mempool with an unconfirmed chain and topological order,
+  orphan adopted when the parent arrives, **reorg returning parent + child + grandchild** (minable right after),
+  tx spending a coinbase from the losing branch discarded, txindex and history across a reorg.
+- `internal/node` (integration, real TCP): split-brain with 4 nodes and a latecomer node syncing
+  1200 blocks.
 
-## Próximos passos
+## Next steps
 
-Veja [`docs/FUTURO.md`](docs/FUTURO.md): Proof of Stake, smart contracts e Lightning Network.
+See [`docs/FUTURE.md`](docs/FUTURE.md): Proof of Stake, smart contracts and the Lightning Network.

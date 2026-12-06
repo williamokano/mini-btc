@@ -9,14 +9,14 @@ import (
 	"time"
 )
 
-// blockNode é um vértice da ÁRVORE de blocos. O nó guarda todos os ramos que
-// conhece; a "cadeia ativa" é o caminho do gênesis até a folha válida com
-// maior trabalho acumulado.
+// blockNode is a vertex of the block TREE. The node keeps every branch it
+// knows about; the "active chain" is the path from genesis to the valid leaf
+// with the most accumulated work.
 type blockNode struct {
 	hash      Hash
 	header    BlockHeader
 	height    int64
-	chainWork *big.Int // soma do trabalho do gênesis até aqui
+	chainWork *big.Int // sum of work from genesis up to here
 	parent    *blockNode
 	children  []*blockNode
 	block     *Block
@@ -25,9 +25,9 @@ type blockNode struct {
 }
 
 const (
-	StatusNewTip    = "new-tip"    // virou a ponta da cadeia ativa
-	StatusSideChain = "side-chain" // válido, mas num ramo com menos trabalho
-	StatusOrphan    = "orphan"     // não conhecemos o pai ainda
+	StatusNewTip    = "new-tip"    // became the tip of the active chain
+	StatusSideChain = "side-chain" // valid, but on a branch with less work
+	StatusOrphan    = "orphan"     // we do not know the parent yet
 	StatusDuplicate = "duplicate"
 )
 
@@ -36,11 +36,11 @@ const maxOrphans = 1000
 type ProcessResult struct {
 	Status       string
 	Hash         Hash
-	Accepted     []Hash   // blocos adicionados à árvore (inclui órfãos adotados)
-	Connected    []*Block // blocos que entraram na cadeia ativa
-	Disconnected []*Block // blocos que saíram da cadeia ativa (reorg)
+	Accepted     []Hash   // blocks added to the tree (includes adopted orphans)
+	Connected    []*Block // blocks that joined the active chain
+	Disconnected []*Block // blocks that left the active chain (reorg)
 	TipChanged   bool
-	MissingRoot  Hash // para órfãos: o ancestral que precisamos pedir
+	MissingRoot  Hash // for orphans: the ancestor we need to request
 }
 
 type TipInfo struct {
@@ -63,7 +63,7 @@ type Chain struct {
 	active        []*blockNode
 	utxo          UtxoSet
 	undo          map[Hash]*blockUndo
-	txIndex       map[Hash]txLoc // txid -> onde está, só na cadeia ativa ("txindex")
+	txIndex       map[Hash]txLoc // txid -> where it is, active chain only ("txindex")
 	orphans       map[Hash]*orphan
 	orphansByPrev map[Hash][]Hash
 	store         *Store
@@ -85,7 +85,7 @@ func NewChain(p *Params) *Chain {
 	g := Genesis(p)
 	undo, err := connectBlock(c.utxo, g, 0, p)
 	if err != nil {
-		panic("gênesis inválido: " + err.Error())
+		panic("invalid genesis: " + err.Error())
 	}
 	n := &blockNode{hash: g.Hash(), header: g.Header, height: 0, chainWork: CalcWork(g.Header.Bits), block: g, received: time.Unix(p.GenesisTime, 0)}
 	c.index[n.hash] = n
@@ -98,7 +98,7 @@ func NewChain(p *Params) *Chain {
 
 func (c *Chain) Params() *Params { return c.p }
 
-// AttachStore faz os próximos blocos aceitos serem persistidos.
+// AttachStore makes subsequently accepted blocks get persisted.
 func (c *Chain) AttachStore(s *Store) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -116,9 +116,9 @@ func (c *Chain) Tip() TipInfo {
 
 func (c *Chain) GenesisHash() Hash { return c.genesis.hash }
 
-// ProcessBlock é a porta de entrada de qualquer bloco (da rede, do minerador
-// ou do disco). Implementa as seções 5 e 6 do paper: valida, adiciona à
-// árvore e muda para o ramo de maior trabalho se necessário.
+// ProcessBlock is the entry point for every block (from the network, the miner
+// or disk). It implements sections 5 and 6 of the paper: validate, add to the
+// tree and switch to the branch with the most work if needed.
 func (c *Chain) ProcessBlock(b *Block) (*ProcessResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -128,7 +128,7 @@ func (c *Chain) ProcessBlock(b *Block) (*ProcessResult, error) {
 	if err != nil || node == nil {
 		return res, err
 	}
-	// Adota órfãos que esperavam por este bloco (em largura).
+	// Adopt orphans that were waiting for this block (breadth-first).
 	queue := []Hash{node.hash}
 	for len(queue) > 0 {
 		parent := queue[0]
@@ -156,9 +156,10 @@ func (c *Chain) ProcessBlock(b *Block) (*ProcessResult, error) {
 	return res, nil
 }
 
-// acceptBlock valida o bloco no contexto do seu pai e o adiciona à árvore.
-// Não mexe no UTXO set: transações só são validadas ao conectar na cadeia
-// ativa (igual ao Bitcoin Core), pois dependem do estado daquele ramo.
+// acceptBlock validates the block in the context of its parent and adds it to
+// the tree. It does not touch the UTXO set: transactions are only validated when
+// connecting to the active chain (as in Bitcoin Core), since they depend on that
+// branch's state.
 func (c *Chain) acceptBlock(b *Block, res *ProcessResult) (*blockNode, error) {
 	hash := b.Hash()
 	if _, ok := c.index[hash]; ok {
@@ -181,7 +182,7 @@ func (c *Chain) acceptBlock(b *Block, res *ProcessResult) (*blockNode, error) {
 		return nil, nil
 	}
 	if parent.invalid {
-		return nil, errors.New("pai é inválido")
+		return nil, errors.New("parent is invalid")
 	}
 	if err := c.checkContext(b, parent); err != nil {
 		return nil, err
@@ -200,33 +201,33 @@ func (c *Chain) acceptBlock(b *Block, res *ProcessResult) (*blockNode, error) {
 	res.Accepted = append(res.Accepted, hash)
 	if c.store != nil {
 		if err := c.store.Append(b); err != nil {
-			return nil, fmt.Errorf("persistindo bloco: %w", err)
+			return nil, fmt.Errorf("persisting block: %w", err)
 		}
 	}
 	return n, nil
 }
 
-// checkContext: regras que dependem do pai (dificuldade e tempo).
+// checkContext: rules that depend on the parent (difficulty and time).
 func (c *Chain) checkContext(b *Block, parent *blockNode) error {
 	if !c.p.SkipPoWCheck {
 		if want := c.nextBits(parent); b.Header.Bits != want {
-			return fmt.Errorf("bits incorretos: %08x, esperado %08x", b.Header.Bits, want)
+			return fmt.Errorf("incorrect bits: %08x, expected %08x", b.Header.Bits, want)
 		}
 	}
 	if b.Header.Timestamp <= c.medianTimePast(parent) {
-		return errors.New("timestamp <= mediana dos últimos 11 blocos")
+		return errors.New("timestamp <= median of the last 11 blocks")
 	}
 	if b.Header.Timestamp > c.Now().Add(c.p.MaxFutureDrift).Unix() {
-		return errors.New("timestamp muito no futuro")
+		return errors.New("timestamp too far in the future")
 	}
 	if h, err := b.Txs[0].CoinbaseHeight(); err != nil || h != parent.height+1 {
-		return errors.New("altura da coinbase incorreta")
+		return errors.New("incorrect coinbase height")
 	}
 	return nil
 }
 
-// activateBestChain: enquanto existir um ramo válido com MAIS trabalho que a
-// ponta atual, reorganiza para ele. Empate => fica com o que viu primeiro.
+// activateBestChain: while there is a valid branch with MORE work than the
+// current tip, reorganize onto it. Tie => keep the one seen first.
 func (c *Chain) activateBestChain(res *ProcessResult) {
 	for {
 		best := c.bestCandidate()
@@ -234,7 +235,7 @@ func (c *Chain) activateBestChain(res *ProcessResult) {
 			return
 		}
 		if err := c.reorganize(best, res); err != nil {
-			continue // ramo marcado como inválido; tenta o próximo melhor
+			continue // branch marked invalid; try the next best
 		}
 		return
 	}
@@ -257,11 +258,11 @@ func (c *Chain) isActive(n *blockNode) bool {
 	return n.height < int64(len(c.active)) && c.active[n.height] == n
 }
 
-// reorganize troca a cadeia ativa para terminar em target:
-//  1. acha o ancestral comum (fork point)
-//  2. desconecta os blocos do ramo antigo (restaurando UTXOs via undo)
-//  3. conecta os blocos do ramo novo validando TODAS as transações
-//  4. se algo falhar, marca o ramo como inválido e restaura o ramo antigo
+// reorganize switches the active chain so that it ends at target:
+//  1. find the common ancestor (fork point)
+//  2. disconnect the old branch's blocks (restoring UTXOs via undo)
+//  3. connect the new branch's blocks, validating ALL transactions
+//  4. if anything fails, mark the branch invalid and restore the old branch
 func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
 	fork := target
 	for !c.isActive(fork) {
@@ -284,19 +285,19 @@ func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
 		undo, err := connectBlock(c.utxo, n.block, n.height, c.p)
 		if err != nil {
 			c.markInvalid(n)
-			for j := i - 1; j >= 0; j-- { // desfaz o que conectamos
+			for j := i - 1; j >= 0; j-- { // undo what we connected
 				disconnectBlock(c.utxo, c.undo[attach[j].hash])
 				c.indexBlock(attach[j], false)
 				delete(c.undo, attach[j].hash)
 				c.active = c.active[:len(c.active)-1]
 			}
-			for j := len(detached) - 1; j >= 0; j-- { // restaura o ramo antigo
+			for j := len(detached) - 1; j >= 0; j-- { // restore the old branch
 				u, _ := connectBlock(c.utxo, detached[j].block, detached[j].height, c.p)
 				c.undo[detached[j].hash] = u
 				c.indexBlock(detached[j], true)
 				c.active = append(c.active, detached[j])
 			}
-			return fmt.Errorf("bloco %s inválido: %w", n.hash.Short(), err)
+			return fmt.Errorf("block %s invalid: %w", n.hash.Short(), err)
 		}
 		c.undo[n.hash] = undo
 		c.indexBlock(n, true)
@@ -334,8 +335,8 @@ func (c *Chain) ancestor(n *blockNode, height int64) *blockNode {
 	return n
 }
 
-// medianTimePast: mediana dos timestamps dos últimos 11 blocos. Impede que um
-// minerador volte o relógio para manipular a dificuldade.
+// medianTimePast: median of the timestamps of the last 11 blocks. Prevents a
+// miner from turning the clock back to manipulate the difficulty.
 func (c *Chain) medianTimePast(n *blockNode) int64 {
 	var ts []int64
 	for i := 0; i < 11 && n != nil; i++ {
@@ -346,9 +347,10 @@ func (c *Chain) medianTimePast(n *blockNode) int64 {
 	return ts[len(ts)/2]
 }
 
-// nextBits implementa o ajuste de dificuldade (seção 4 do paper: "a média
-// móvel de blocos por hora"). A cada RetargetInterval blocos compara o tempo
-// real com o esperado e escala o target (limitado a 4x para cima ou baixo).
+// nextBits implements difficulty adjustment (section 4 of the paper: "a moving
+// average targeting an average number of blocks per hour"). Every
+// RetargetInterval blocks it compares the actual time with the expected time and
+// scales the target (clamped to 4x up or down).
 func (c *Chain) nextBits(parent *blockNode) uint32 {
 	next := parent.height + 1
 	if next%c.p.RetargetInterval != 0 {
@@ -376,10 +378,10 @@ func (c *Chain) nextBits(parent *blockNode) uint32 {
 	return BigToCompact(t)
 }
 
-// ---- órfãos ----
+// ---- orphans ----
 
 func (c *Chain) addOrphan(h Hash, b *Block) {
-	if len(c.orphans) >= maxOrphans { // despeja o mais antigo
+	if len(c.orphans) >= maxOrphans { // evict the oldest
 		var oldest Hash
 		var ot time.Time
 		for k, o := range c.orphans {
@@ -415,7 +417,7 @@ func (c *Chain) removeOrphan(h Hash) {
 	}
 }
 
-// orphanRoot sobe pelos órfãos até achar o ancestral que nos falta.
+// orphanRoot walks up through the orphans until it finds the ancestor we are missing.
 func (c *Chain) orphanRoot(h Hash) Hash {
 	for {
 		o := c.orphans[h]
@@ -426,10 +428,10 @@ func (c *Chain) orphanRoot(h Hash) Hash {
 	}
 }
 
-// ---- consultas para a rede ----
+// ---- queries for the network ----
 
-// Locator: hashes da ponta para trás, com passos que dobram após os 10
-// primeiros. Permite achar o ponto de divergência com O(log n) hashes.
+// Locator: hashes from the tip backwards, with steps that double after the
+// first 10. Lets the peer find the divergence point with O(log n) hashes.
 func (c *Chain) Locator() []Hash {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -444,8 +446,8 @@ func (c *Chain) Locator() []Hash {
 	return append(loc, c.genesis.hash)
 }
 
-// BlocksAfter responde getblocks: acha o primeiro hash do locator que está na
-// nossa cadeia ativa e devolve os hashes seguintes.
+// BlocksAfter answers getblocks: finds the first locator hash that is on our
+// active chain and returns the hashes that follow it.
 func (c *Chain) BlocksAfter(locator []Hash, stop Hash, max int) []Hash {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -495,7 +497,7 @@ func (c *Chain) BlockAtHeight(height int64) *Block {
 	return c.active[height].block
 }
 
-// NextBlockInfo dá ao minerador o que ele precisa para montar o próximo bloco.
+// NextBlockInfo gives the miner what it needs to build the next block.
 type NextBlockInfo struct {
 	PrevHash Hash
 	Height   int64
@@ -510,29 +512,29 @@ func (c *Chain) NextBlock() NextBlockInfo {
 	return NextBlockInfo{PrevHash: t.hash, Height: t.height + 1, Bits: c.nextBits(t), MinTime: c.medianTimePast(t) + 1}
 }
 
-// errMissingInputs sinaliza que alguma entrada não foi encontrada (nem na
-// cadeia, nem na mempool): pode ser gasto duplo OU uma tx cujo pai ainda não
-// chegou. A mempool usa isso para decidir se guarda a tx como órfã.
-var errMissingInputs = errors.New("entrada inexistente ou já gasta")
+// errMissingInputs signals that some input was not found (neither in the chain
+// nor in the mempool): it may be a double spend OR a tx whose parent has not
+// arrived yet. The mempool uses this to decide whether to keep the tx as an orphan.
+var errMissingInputs = errors.New("input missing or already spent")
 
-// checkTxInputs valida uma transação solta contra um "view" de UTXOs
-// (cadeia + o que mais o chamador quiser, como saídas da mempool).
+// checkTxInputs validates a loose transaction against a UTXO "view"
+// (the chain + whatever else the caller wants, such as mempool outputs).
 func checkTxInputs(tx *Tx, lookup func(OutPoint) (UtxoEntry, bool), nextHeight int64, p *Params) (int64, error) {
 	if err := tx.CheckSanity(); err != nil {
 		return 0, err
 	}
 	if tx.IsCoinbase() {
-		return 0, errors.New("coinbase solta não é aceita")
+		return 0, errors.New("loose coinbase is not accepted")
 	}
 	sigHash := tx.SigHash()
 	var in, out int64
 	for i, input := range tx.Inputs {
 		e, ok := lookup(input.Prev)
 		if !ok {
-			return 0, fmt.Errorf("entrada %s: %w", input.Prev, errMissingInputs)
+			return 0, fmt.Errorf("input %s: %w", input.Prev, errMissingInputs)
 		}
 		if e.Coinbase && nextHeight-e.Height < p.CoinbaseMaturity {
-			return 0, fmt.Errorf("coinbase imatura: faltam %d blocos", p.CoinbaseMaturity-(nextHeight-e.Height))
+			return 0, fmt.Errorf("immature coinbase: %d more blocks needed", p.CoinbaseMaturity-(nextHeight-e.Height))
 		}
 		if err := tx.VerifyInput(i, e.Out, sigHash); err != nil {
 			return 0, err
@@ -543,12 +545,12 @@ func checkTxInputs(tx *Tx, lookup func(OutPoint) (UtxoEntry, bool), nextHeight i
 		out += o.Value
 	}
 	if in < out {
-		return 0, fmt.Errorf("saídas (%d) maiores que entradas (%d)", out, in)
+		return 0, fmt.Errorf("outputs (%d) exceed inputs (%d)", out, in)
 	}
 	return in - out, nil
 }
 
-// ValidateTx valida uma transação solta só contra o UTXO da ponta.
+// ValidateTx validates a loose transaction against the tip's UTXO set only.
 func (c *Chain) ValidateTx(tx *Tx) (int64, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -556,7 +558,7 @@ func (c *Chain) ValidateTx(tx *Tx) (int64, error) {
 	return checkTxInputs(tx, lookup, c.tip().height+1, c.p)
 }
 
-// LookupUtxo consulta uma saída não gasta da cadeia ativa.
+// LookupUtxo looks up an unspent output on the active chain.
 func (c *Chain) LookupUtxo(op OutPoint) (UtxoEntry, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -586,7 +588,7 @@ func (c *Chain) UtxosFor(addr string) []AddressUtxo {
 	return out
 }
 
-// Balances agrega o UTXO set por endereço (para o explorador).
+// Balances aggregates the UTXO set by address (for the explorer).
 func (c *Chain) Balances() map[string]int64 {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -597,7 +599,7 @@ func (c *Chain) Balances() map[string]int64 {
 	return m
 }
 
-// TreeNode é a visão da árvore de blocos para o explorador (inclui forks).
+// TreeNode is the block-tree view for the explorer (includes forks).
 type TreeNode struct {
 	Hash     Hash   `json:"hash"`
 	Prev     Hash   `json:"prev"`
@@ -612,7 +614,7 @@ type TreeNode struct {
 	Received int64  `json:"received"`
 }
 
-// Tree devolve todos os blocos (de todos os ramos) com altura >= minHeight.
+// Tree returns every block (from every branch) with height >= minHeight.
 func (c *Chain) Tree(minHeight int64) []TreeNode {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -653,14 +655,14 @@ func (c *Chain) IsActiveBlock(h Hash) (bool, int64) {
 	return c.isActive(n), n.height
 }
 
-// ---- índice de transações e histórico por endereço ----
+// ---- transaction index and per-address history ----
 
 type txLoc struct {
 	node *blockNode
 	tx   *Tx
 }
 
-// indexBlock mantém o txindex em sincronia com a cadeia ativa.
+// indexBlock keeps the txindex in sync with the active chain.
 func (c *Chain) indexBlock(n *blockNode, add bool) {
 	for _, tx := range n.block.Txs {
 		if add {
@@ -671,7 +673,7 @@ func (c *Chain) indexBlock(n *blockNode, add bool) {
 	}
 }
 
-// TxOutput devolve uma saída de uma tx confirmada (gasta ou não).
+// TxOutput returns an output of a confirmed tx (spent or not).
 func (c *Chain) TxOutput(op OutPoint) (TxOut, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -691,15 +693,15 @@ type HistoryItem struct {
 	Height        int64  `json:"height"`
 	Confirmations int64  `json:"confirmations"`
 	Time          int64  `json:"time"`
-	Received      int64  `json:"received"` // soma das saídas para o endereço
-	Sent          int64  `json:"sent"`     // soma das entradas que eram do endereço
+	Received      int64  `json:"received"` // sum of outputs paying the address
+	Sent          int64  `json:"sent"`     // sum of inputs that belonged to the address
 	Coinbase      bool   `json:"coinbase"`
-	Counterparty  string `json:"counterparty"` // outro endereço envolvido (o 1º)
+	Counterparty  string `json:"counterparty"` // other address involved (the first one)
 }
 
-// HistoryFor varre os últimos maxBlocks blocos da cadeia ativa procurando
-// transações que pagam ou gastam o endereço (sem índice por endereço: um nó
-// real usaria um "address index" ou a carteira guardaria o próprio histórico).
+// HistoryFor scans the last maxBlocks blocks of the active chain looking for
+// transactions that pay or spend the address (no per-address index: a real node
+// would use an "address index", or the wallet would keep its own history).
 func (c *Chain) HistoryFor(addr string, maxBlocks int64) []HistoryItem {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -728,7 +730,7 @@ func (c *Chain) HistoryFor(addr string, maxBlocks int64) []HistoryItem {
 					}
 				}
 			}
-			// Enviei: a contraparte é o destino. Recebi: é quem assinou.
+			// Sent: the counterparty is the recipient. Received: it is the signer.
 			if item.Sent > 0 {
 				item.Counterparty = otherOut
 			} else {
@@ -742,13 +744,13 @@ func (c *Chain) HistoryFor(addr string, maxBlocks int64) []HistoryItem {
 	return out
 }
 
-// TxLocation diz em que bloco da cadeia ativa uma tx está.
+// TxLocation tells which active-chain block a tx is in.
 type TxLocation struct {
 	BlockHash     Hash  `json:"blockHash"`
 	Height        int64 `json:"height"`
 	Confirmations int64 `json:"confirmations"`
 	BlockTime     int64 `json:"blockTime"`
-	Index         int   `json:"index"` // posição no bloco (0 = coinbase)
+	Index         int   `json:"index"` // position in the block (0 = coinbase)
 }
 
 func (c *Chain) LocateTx(id Hash) (*Tx, *TxLocation) {
@@ -768,9 +770,9 @@ func (c *Chain) LocateTx(id Hash) (*Tx, *TxLocation) {
 	return loc.tx, &TxLocation{loc.node.hash, loc.node.height, c.tip().height - loc.node.height + 1, loc.node.header.Timestamp, idx}
 }
 
-// BlockFees calcula a taxa de cada tx de um bloco da cadeia ativa
-// (entradas - saídas, com as entradas resolvidas pelo txindex). -1 = não
-// calculável (bloco fora da cadeia ativa). A coinbase fica com 0.
+// BlockFees computes the fee of each tx in an active-chain block
+// (inputs - outputs, with inputs resolved via the txindex). -1 = not
+// computable (block not on the active chain). The coinbase gets 0.
 func (c *Chain) BlockFees(b *Block) (perTx []int64, total int64) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

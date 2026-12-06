@@ -1,8 +1,8 @@
-// Comando walletd: carteira com interface gráfica (no espírito da MetaMask).
+// Command walletd: a wallet with a graphical interface (in the spirit of MetaMask).
 //
-// As chaves ficam AQUI (no diretório de carteiras, o mesmo da CLI); o nó só
-// recebe transações já assinadas. O estado de cada conta é empurrado para o
-// navegador em tempo real via Server-Sent Events.
+// The keys live HERE (in the wallets directory, the same one the CLI uses); the
+// node only receives already-signed transactions. Each account's state is pushed
+// to the browser in real time via Server-Sent Events.
 //
 //	walletd -node http://localhost:18081 -listen 127.0.0.1:18090
 package main
@@ -37,14 +37,14 @@ type server struct {
 	store wallet.Store
 	api   *client.Client
 	mu    sync.RWMutex
-	confs int64 // confirmações exigidas para "disponível"
+	confs int64 // confirmations required for "available"
 }
 
 func main() {
-	listen := flag.String("listen", "127.0.0.1:18090", "endereço da interface")
-	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "URL da API do nó")
-	dir := flag.String("wallets", wallet.DefaultDir(), "diretório das carteiras")
-	confs := flag.Int64("confirmations", 6, "confirmações para considerar o saldo disponível")
+	listen := flag.String("listen", "127.0.0.1:18090", "UI listen address")
+	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "node API URL")
+	dir := flag.String("wallets", wallet.DefaultDir(), "wallets directory")
+	confs := flag.Int64("confirmations", 6, "confirmations before a balance counts as available")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[walletd] ")
@@ -62,7 +62,7 @@ func main() {
 	mux.HandleFunc("POST /api/send", s.send)
 	mux.HandleFunc("POST /api/settings", s.settings)
 	mux.HandleFunc("POST /api/abandon", s.abandon)
-	log.Printf("carteira em http://%s  (nó: %s, carteiras: %s)", *listen, *nodeURL, *dir)
+	log.Printf("wallet at http://%s  (node: %s, wallets: %s)", *listen, *nodeURL, *dir)
 	log.Fatal(http.ListenAndServe(*listen, mux))
 }
 
@@ -83,7 +83,7 @@ func fail(w http.ResponseWriter, err error) {
 	writeJSON(w, 400, map[string]string{"error": err.Error()})
 }
 
-// ---------------- contas ----------------
+// ---------------- accounts ----------------
 
 type account struct {
 	Name    string `json:"name"`
@@ -140,14 +140,14 @@ func (s *server) removeAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]string{"ok": "arquivada em .removidas"})
+	writeJSON(w, 200, map[string]string{"ok": "archived in .removed"})
 }
 
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Confirmations int64 }
 	json.NewDecoder(r.Body).Decode(&req)
 	if req.Confirmations < 1 || req.Confirmations > 100 {
-		fail(w, errors.New("confirmações entre 1 e 100"))
+		fail(w, errors.New("confirmations must be between 1 and 100"))
 		return
 	}
 	s.mu.Lock()
@@ -156,18 +156,18 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]int64{"confirmations": req.Confirmations})
 }
 
-// ---------------- estado da conta ----------------
+// ---------------- account state ----------------
 
-// Balances divide o saldo pelo "grau de certeza" de cada moeda.
+// Balances splits the balance by the "degree of certainty" of each coin.
 type Balances struct {
-	Available  int64 `json:"available"`  // confirmadas com >= N confirmações: pode gastar
-	Confirming int64 `json:"confirming"` // confirmadas com < N: podem sumir numa reorg
-	Immature   int64 `json:"immature"`   // recompensa de mineração antes da maturidade
-	Locked     int64 `json:"locked"`     // já sendo gastas por uma tx pendente
-	Reserved   int64 `json:"reserved"`   // reservadas pela memória de gastos desta carteira
-	PendingIn  int64 `json:"pendingIn"`  // chegando via mempool (inclui troco)
-	PendingOut int64 `json:"pendingOut"` // saindo via mempool
-	Total      int64 `json:"total"`      // confirmado + pendente líquido
+	Available  int64 `json:"available"`  // confirmed with >= N confirmations: spendable
+	Confirming int64 `json:"confirming"` // confirmed with < N: may vanish in a reorg
+	Immature   int64 `json:"immature"`   // mining reward before maturity
+	Locked     int64 `json:"locked"`     // already being spent by a pending tx
+	Reserved   int64 `json:"reserved"`   // reserved by this wallet's spent-coin memory
+	PendingIn  int64 `json:"pendingIn"`  // incoming via the mempool (includes change)
+	PendingOut int64 `json:"pendingOut"` // outgoing via the mempool
+	Total      int64 `json:"total"`      // confirmed + net pending
 }
 
 type Activity struct {
@@ -180,7 +180,7 @@ type Activity struct {
 	Counterparty  string  `json:"counterparty"`
 	Time          int64   `json:"time"`
 	Height        int64   `json:"height,omitempty"`
-	ReversalRisk  float64 `json:"reversalRisk"` // §11 com atacante de 10%
+	ReversalRisk  float64 `json:"reversalRisk"` // §11 with a 10% attacker
 }
 
 type State struct {
@@ -200,8 +200,8 @@ type State struct {
 	Labels       map[string]string `json:"labels"`
 }
 
-// attackerSuccess: fórmula do §11 do whitepaper (probabilidade de um
-// atacante com fração q do poder computacional reverter z confirmações).
+// attackerSuccess: the whitepaper's §11 formula (probability that an
+// attacker with fraction q of the computing power reverses z confirmations).
 func attackerSuccess(q float64, z int64) float64 {
 	p := 1 - q
 	lambda := float64(z) * (q / p)
@@ -249,7 +249,7 @@ func (s *server) state(name string) State {
 		return st
 	}
 	st.Node = &ns
-	// (b) com suspeita de partição, exige 3x mais confirmações.
+	// (b) when a partition is suspected, require 3x more confirmations.
 	if ns.PartitionSuspected {
 		st.Warnings = ns.Warnings
 		need *= 3
@@ -257,9 +257,9 @@ func (s *server) state(name string) State {
 	}
 	var info node.WalletInfo
 	if err := s.api.Get("/api/address/"+acc.Address+"/wallet", &info); err != nil {
-		st.NodeError = "o nó não forneceu os dados da conta: " + err.Error()
+		st.NodeError = "the node did not provide the account data: " + err.Error()
 		if strings.Contains(err.Error(), "404") {
-			st.NodeError = "o nó " + ns.Name + " é de uma versão antiga, sem /api/address/{addr}/wallet: conecte a carteira a um nó atualizado"
+			st.NodeError = "node " + ns.Name + " runs an old version without /api/address/{addr}/wallet: connect the wallet to an up-to-date node"
 		}
 		return st
 	}
@@ -285,7 +285,7 @@ func (s *server) state(name string) State {
 		case u.SpentInMempool:
 			b.Locked += u.Value
 		case isReserved:
-			// o nó diz que está livre, mas ESTA carteira já gastou: nunca reutilizar
+			// the node says it is free, but THIS wallet already spent it: never reuse
 			b.Reserved += u.Value
 		case !u.Mature:
 			b.Immature += u.Value
@@ -325,11 +325,11 @@ func feeIfSender(sent, fee int64) int64 {
 	return 0
 }
 
-// stream: Server-Sent Events com o estado da conta a cada segundo.
+// stream: Server-Sent Events with the account state every second.
 func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		http.Error(w, "streaming não suportado", 500)
+		http.Error(w, "streaming not supported", 500)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -349,7 +349,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ---------------- enviar ----------------
+// ---------------- send ----------------
 
 func (s *server) send(w http.ResponseWriter, r *http.Request) {
 	var req struct{ From, To, Amount, Fee string }
@@ -382,14 +382,14 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// Só gasta o saldo DISPONÍVEL: maduro, com >= N confirmações e que não
-	// esteja sendo gasto por outra tx pendente (senão seria gasto duplo).
+	// Only spend the AVAILABLE balance: mature, with >= N confirmations and not
+	// already being spent by another pending tx (otherwise it would be a double spend).
 	s.mu.RLock()
 	need := s.confs
 	s.mu.RUnlock()
 	var ns node.Status
 	if s.api.Get("/api/status", &ns) == nil && ns.PartitionSuspected {
-		need *= 3 // (b) suspeita de partição: só gasta moedas bem confirmadas
+		need *= 3 // (b) partition suspected: only spend well-confirmed coins
 	}
 	reserved := s.spent.All()
 	var usable []core.AddressUtxo
@@ -397,12 +397,12 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 	var reservedBy string
 	for _, u := range info.Utxos {
 		if u.SpentInMempool {
-			continue // já sendo gasta por uma tx pendente (o próprio nó sabe)
+			continue // already being spent by a pending tx (the node itself knows)
 		}
 		if res, ok := reserved[outpointKey(u.OutPoint)]; ok && res.Account == acc.Name {
 			reservedValue += u.Value
 			reservedBy = res.TxID
-			continue // (c) esta carteira já gastou essa moeda: nunca reutilizar
+			continue // (c) this wallet already spent this coin: never reuse
 		}
 		if u.Mature && u.Confirmations >= need {
 			usable = append(usable, u.AddressUtxo)
@@ -411,7 +411,7 @@ func (s *server) send(w http.ResponseWriter, r *http.Request) {
 	tx, err := wallet.BuildTx(acc, usable, to, amount, fee)
 	if err != nil {
 		if reservedValue > 0 {
-			err = fmt.Errorf("%v. Há %s em moedas que ESTA carteira já gastou (tx %s…) e que o nó ainda vê como livres: o nó não viu o envio anterior (partição?). Para evitar gasto duplo elas ficam reservadas; use \"abandonar\" só se tiver certeza de que o envio anterior nunca vai confirmar",
+			err = fmt.Errorf("%v. There are %s in coins that THIS wallet already spent (tx %s…) and that the node still sees as free: the node did not see the previous send (partition?). To avoid a double spend they stay reserved; use \"abandon\" only if you are sure the previous send will never confirm",
 				err, wallet.FormatCoins(reservedValue), reservedBy[:12])
 		}
 		fail(w, err)

@@ -2,7 +2,7 @@ bin/
 *.test
 *.out
 tasks/
-# binários compilados na raiz (go build ./cmd/x)
+# binaries built at the repo root (go build ./cmd/x)
 /node
 /miner
 /wallet

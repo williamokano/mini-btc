@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Analisa o mercado de taxas a partir do log do txgen (-log arquivo.jsonl).
+"""Analyzes the fee market from the txgen log (-log file.jsonl).
 
-  scripts/feemarket.py txs.jsonl [URL-do-nó]   (padrão: via monitor, nó late-1)
+  scripts/feemarket.py txs.jsonl [node-URL]   (default: via the monitor, node late-1)
 
-Para cada tx pergunta ao nó onde ela está (/api/tx/{txid}) e mede, por nível
-de taxa, quantos blocos e segundos ela esperou até entrar num bloco.
+For each tx it asks the node where it is (/api/tx/{txid}) and measures, per fee
+tier, how many blocks and seconds it waited until it got into a block.
 """
 import json, statistics, sys, urllib.request
 from collections import Counter, defaultdict
@@ -43,8 +43,8 @@ for t, info in zip(txs, infos):
         d["secs"].append(max(0, loc["blockTime"] - t["sentMs"] / 1000))
         per_block[loc["height"]][t["tier"]] += 1
 
-print(f"{len(txs)} transações analisadas (nó {node})\n")
-print(f"{'nível':<6} {'taxa':>10} {'sat/byte':>9} {'enviadas':>9} {'confirm.':>9} {'na fila':>8} | {'espera em blocos (mediana / média / p90 / máx)':<46} | espera em segundos (mediana / p90)")
+print(f"{len(txs)} transactions analyzed (node {node})\n")
+print(f"{'tier':<6} {'fee':>10} {'sat/byte':>9} {'sent':>9} {'confirm.':>9} {'queued':>8} | {'wait in blocks (median / mean / p90 / max)':<46} | wait in seconds (median / p90)")
 for name in sorted(tiers, key=lambda k: -tiers[k]["rate"]):
     d = tiers[name]
     b, s = d["blocks"], d["secs"]
@@ -52,9 +52,9 @@ for name in sorted(tiers, key=lambda k: -tiers[k]["rate"]):
     sc = f"{statistics.median(s):.0f}s / {pct(s, 90):.0f}s" if s else "-"
     print(f"{name:<6} {d['fee'] / 1e8:>10.5f} {d['rate']:>9.1f} {d['n']:>9} {len(b):>9} {d['pending']:>8} | {bl:<46} | {sc}")
 
-print("\nComposição dos blocos (quantas tx deste teste cada bloco levou):")
-print(f"{'bloco':>6} {'alta':>5} {'baixa':>6}  ")
+print("\nBlock composition (how many txs from this test each block took):")
+print(f"{'block':>6} {'high':>5} {'low':>6}  ")
 for h in sorted(per_block):
     c = per_block[h]
-    bar = "█" * (c["alta"] // 2) + "░" * (c["baixa"] // 2)
-    print(f"{h:>6} {c['alta']:>5} {c['baixa']:>6}  {bar}")
+    bar = "█" * (c["high"] // 2) + "░" * (c["low"] // 2)
+    print(f"{h:>6} {c['high']:>5} {c['low']:>6}  {bar}")

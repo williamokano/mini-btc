@@ -6,15 +6,15 @@ import (
 	"fmt"
 )
 
-// BlockHeader: 84 bytes (o do Bitcoin tem 80; usamos timestamp de 64 bits).
-// Só o cabeçalho é "minerado": o merkle root compromete todas as transações.
+// BlockHeader: 84 bytes (Bitcoin's is 80; we use a 64-bit timestamp).
+// Only the header is "mined": the merkle root commits to every transaction.
 type BlockHeader struct {
 	Version    uint32 `json:"version"`
-	PrevBlock  Hash   `json:"prevBlock"`  // encadeia os blocos (seção 3: timestamp server)
-	MerkleRoot Hash   `json:"merkleRoot"` // resumo de todas as tx (seção 7)
+	PrevBlock  Hash   `json:"prevBlock"`  // chains the blocks together (section 3: timestamp server)
+	MerkleRoot Hash   `json:"merkleRoot"` // digest of all txs (section 7)
 	Timestamp  int64  `json:"timestamp"`
-	Bits       uint32 `json:"bits"`  // target compacto
-	Nonce      uint32 `json:"nonce"` // o que o minerador varia (seção 4)
+	Bits       uint32 `json:"bits"`  // compact target
+	Nonce      uint32 `json:"nonce"` // what the miner varies (section 4)
 }
 
 const (
@@ -42,7 +42,7 @@ type Block struct {
 
 func (b *Block) Hash() Hash { return b.Header.Hash() }
 
-// MerkleRoot no estilo do Bitcoin: duplica o último elemento em níveis ímpares.
+// MerkleRoot, Bitcoin style: duplicates the last element on odd-sized levels.
 func MerkleRoot(txs []*Tx) Hash {
 	if len(txs) == 0 {
 		return Hash{}
@@ -67,49 +67,49 @@ func MerkleRoot(txs []*Tx) Hash {
 	return level[0]
 }
 
-// CheckSanity: regras que não dependem da cadeia (PoW, merkle, estrutura).
+// CheckSanity: rules that do not depend on the chain (PoW, merkle, structure).
 func (b *Block) CheckSanity(p *Params) error {
 	if !p.SkipPoWCheck {
 		target := CompactToBig(b.Header.Bits)
 		if target.Sign() <= 0 || target.Cmp(p.PowLimit) > 0 {
-			return errors.New("target fora do intervalo permitido")
+			return errors.New("target outside the allowed range")
 		}
 		if HashToBig(b.Hash()).Cmp(target) > 0 {
-			return errors.New("proof-of-work insuficiente: hash > target")
+			return errors.New("insufficient proof-of-work: hash > target")
 		}
 	}
 	if len(b.Txs) == 0 || len(b.Txs) > p.MaxBlockTxs {
-		return fmt.Errorf("número de transações inválido: %d", len(b.Txs))
+		return fmt.Errorf("invalid number of transactions: %d", len(b.Txs))
 	}
 	if !b.Txs[0].IsCoinbase() {
-		return errors.New("primeira transação não é coinbase")
+		return errors.New("first transaction is not a coinbase")
 	}
 	seen := make(map[Hash]bool, len(b.Txs))
 	for i, tx := range b.Txs {
 		if i > 0 && tx.IsCoinbase() {
-			return errors.New("mais de uma coinbase")
+			return errors.New("more than one coinbase")
 		}
 		if err := tx.CheckSanity(); err != nil {
 			return fmt.Errorf("tx %d: %w", i, err)
 		}
 		id := tx.ID()
-		if seen[id] { // também evita a mutação de merkle do CVE-2012-2459
-			return errors.New("transação duplicada no bloco")
+		if seen[id] { // also prevents the CVE-2012-2459 merkle mutation
+			return errors.New("duplicate transaction in block")
 		}
 		seen[id] = true
 	}
 	if MerkleRoot(b.Txs) != b.Header.MerkleRoot {
-		return errors.New("merkle root não confere")
+		return errors.New("merkle root mismatch")
 	}
 	return nil
 }
 
-// Genesis é fixo e idêntico em todos os nós: é a "âncora" da rede. Ele não é
-// validado por PoW; todo nó simplesmente o conhece de antemão (hardcoded).
+// Genesis is fixed and identical on every node: it is the network's "anchor".
+// It is not validated by PoW; every node simply knows it in advance (hardcoded).
 func Genesis(p *Params) *Block {
 	cb := NewCoinbase(0, []byte(p.GenesisMessage), []TxOut{{
 		Value:   p.InitialReward,
-		Address: "0000000000000000000000000000000000000000", // inalcançável
+		Address: "0000000000000000000000000000000000000000", // unspendable
 	}})
 	b := &Block{
 		Header: BlockHeader{

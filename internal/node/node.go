@@ -1,6 +1,6 @@
-// Package node junta cadeia + mempool + rede e expõe uma API HTTP (o
-// equivalente ao RPC do bitcoind) usada pelo minerador, pela carteira e pelo
-// explorador visual.
+// Package node combines chain + mempool + network and exposes an HTTP API (the
+// equivalent of bitcoind's RPC) used by the miner, the wallet and the visual
+// explorer.
 package node
 
 import (
@@ -16,17 +16,17 @@ import (
 
 type Config struct {
 	Name       string
-	DataDir    string // vazio = só memória
+	DataDir    string // empty = memory only
 	P2PListen  string
 	HTTPListen string
 	DNSSeeds   []string
 	Peers      []string
-	Beacon     string // URL do canal secundário (opcional)
-	// Mempool: "memory" (padrão; tx pendentes somem se o nó reiniciar) ou
-	// "disk" (write-ahead log em DataDir/mempool.wal + checkpoints em
-	// mempool.jsonl; ao subir, recarrega revalidando tudo).
+	Beacon     string // secondary channel (beacon) URL (optional)
+	// Mempool: "memory" (default; pending txs are lost if the node restarts) or
+	// "disk" (write-ahead log in DataDir/mempool.wal + checkpoints in
+	// mempool.jsonl; on startup it reloads, revalidating everything).
 	Mempool string
-	// MempoolFsync: intervalo do group commit do WAL (0 = fsync a cada registro).
+	// MempoolFsync: WAL group-commit interval (0 = fsync on every record).
 	MempoolFsync time.Duration
 	Params       *core.Params
 	Logf         func(format string, args ...any)
@@ -52,11 +52,11 @@ type Node struct {
 	evSeq  int64
 
 	labelMu sync.Mutex
-	labels  map[string]string // endereço -> nome (cosmético, local)
+	labels  map[string]string // address -> name (cosmetic, local)
 
 	partition partitionDetector
 
-	wal       *core.MempoolWAL // nil = mempool só em memória
+	wal       *core.MempoolWAL // nil = in-memory mempool only
 	stopSaver chan struct{}
 }
 
@@ -80,7 +80,7 @@ func New(cfg Config) (*Node, error) {
 		n.store = store
 		if len(blocks) > 0 {
 			t := n.Chain.Tip()
-			n.event("chain", "recarregados %d blocos do disco; altura %d", len(blocks), t.Height)
+			n.event("chain", "reloaded %d blocks from disk; height %d", len(blocks), t.Height)
 		}
 	}
 	n.Mempool = core.NewMempool(n.Chain)
@@ -88,15 +88,15 @@ func New(cfg Config) (*Node, error) {
 	case "", "memory":
 	case "disk":
 		if cfg.DataDir == "" {
-			return nil, errors.New("-mempool disk exige -datadir")
+			return nil, errors.New("-mempool disk requires -datadir")
 		}
 		saved, replayed, err := core.LoadMempoolState(cfg.DataDir)
 		if err != nil {
-			return nil, fmt.Errorf("lendo a mempool salva: %w", err)
+			return nil, fmt.Errorf("reading the saved mempool: %w", err)
 		}
 		if len(saved) > 0 || replayed > 0 {
 			restored, orphans := n.Mempool.Restore(saved)
-			n.event("mempool", "mempool recuperada do disco (checkpoint + %d registros do WAL): %d tx, %d voltaram, %d órfãs, %d descartadas (confirmadas ou inválidas enquanto o nó estava fora)",
+			n.event("mempool", "mempool recovered from disk (checkpoint + %d WAL records): %d tx, %d restored, %d orphans, %d dropped (confirmed or invalidated while the node was down)",
 				replayed, len(saved), restored, orphans, len(saved)-restored-orphans)
 		}
 		wal, err := core.OpenMempoolWAL(cfg.DataDir, cfg.MempoolFsync)
@@ -105,11 +105,11 @@ func New(cfg Config) (*Node, error) {
 		}
 		n.wal = wal
 		n.Mempool.SetJournal(wal)
-		if err := wal.Checkpoint(n.Mempool.Snapshot); err != nil { // começa com WAL limpo
+		if err := wal.Checkpoint(n.Mempool.Snapshot); err != nil { // start with a clean WAL
 			return nil, err
 		}
 	default:
-		return nil, fmt.Errorf("-mempool deve ser memory ou disk (veio %q)", cfg.Mempool)
+		return nil, fmt.Errorf("-mempool must be memory or disk (got %q)", cfg.Mempool)
 	}
 	n.P2P = p2p.NewServer(p2p.Config{
 		Network:    cfg.Params.NetworkID,
@@ -132,7 +132,7 @@ func (n *Node) Start() error {
 	}
 	if n.wal != nil {
 		n.stopSaver = make(chan struct{})
-		go func() { // checkpoints: a cada intervalo ou quando o WAL fica grande
+		go func() { // checkpoints: every interval or when the WAL grows large
 			t := time.NewTicker(5 * time.Second)
 			defer t.Stop()
 			last := time.Now()
@@ -149,12 +149,12 @@ func (n *Node) Start() error {
 			}
 		}()
 	}
-	go func() { // avalia os sinais de partição periodicamente (gera eventos)
+	go func() { // evaluate partition signals periodically (emits events)
 		for range time.Tick(10 * time.Second) {
 			n.Warnings()
 		}
 	}()
-	n.event("node", "nó %s iniciado; p2p em %s; gênesis %s", n.cfg.Name, n.P2P.Addr(), n.Chain.GenesisHash().Short())
+	n.event("node", "node %s started; p2p on %s; genesis %s", n.cfg.Name, n.P2P.Addr(), n.Chain.GenesisHash().Short())
 	return nil
 }
 
@@ -163,13 +163,13 @@ var (
 	checkpointRecords  = 50_000
 )
 
-// checkpointMempool grava o estado completo e recomeça o WAL (modo "disk").
+// checkpointMempool writes the full state and restarts the WAL ("disk" mode).
 func (n *Node) checkpointMempool() {
 	if n.wal == nil {
 		return
 	}
 	if err := n.wal.Checkpoint(n.Mempool.Snapshot); err != nil {
-		n.event("mempool", "erro no checkpoint da mempool: %v", err)
+		n.event("mempool", "mempool checkpoint error: %v", err)
 	}
 }
 
@@ -180,7 +180,7 @@ func (n *Node) Stop() {
 	if n.wal != nil {
 		n.checkpointMempool()
 		n.wal.Close()
-		n.cfg.Logf("[mempool] checkpoint final: %d tx gravadas", n.Mempool.Len())
+		n.cfg.Logf("[mempool] final checkpoint: %d tx written", n.Mempool.Len())
 	}
 	n.P2P.Stop()
 	if n.store != nil {
@@ -229,7 +229,7 @@ func (n *Node) BlocksAfter(l []core.Hash, s core.Hash, max int) []core.Hash {
 	return n.Chain.BlocksAfter(l, s, max)
 }
 
-// ProcessBlock: valida/insere o bloco e mantém a mempool coerente.
+// ProcessBlock validates/inserts the block and keeps the mempool consistent.
 func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, error) {
 	res, err := n.Chain.ProcessBlock(b)
 	if err != nil {
@@ -237,9 +237,9 @@ func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, 
 	}
 	if res.TipChanged {
 		n.Mempool.Update(res)
-		// Tx de blocos desfeitos que voltaram à mempool precisam ser
-		// reanunciadas (a outra partição pode nunca tê-las visto). Do bloco
-		// mais antigo para o mais novo: pais são anunciados antes das filhas.
+		// Txs from undone blocks that returned to the mempool must be
+		// re-announced (the other partition may never have seen them). From
+		// the oldest block to the newest: parents are announced before children.
 		returned, dropped := 0, 0
 		for i := len(res.Disconnected) - 1; i >= 0; i-- {
 			for _, tx := range res.Disconnected[i].Txs[1:] {
@@ -253,21 +253,21 @@ func (n *Node) ProcessBlock(b *core.Block, source string) (*core.ProcessResult, 
 		}
 		tip := n.Chain.Tip()
 		if len(res.Disconnected) > 0 {
-			n.event("reorg", "REORG! %d bloco(s) desconectado(s), %d conectado(s): o ramo de %s tem mais trabalho. Nova ponta %s (altura %d). Tx dos blocos desfeitos: %d voltaram à mempool, %d saíram (já confirmadas no novo ramo ou inválidas nele)",
+			n.event("reorg", "REORG! %d block(s) disconnected, %d connected: the branch from %s has more work. New tip %s (height %d). Txs from undone blocks: %d returned to the mempool, %d dropped (already confirmed on the new branch or invalid on it)",
 				len(res.Disconnected), len(res.Connected), source, tip.Hash.Short(), tip.Height, returned, dropped)
 		} else if len(res.Connected) == 1 || tip.Height%25 == 0 {
-			n.event("block", "nova ponta %s altura %d (de %s, %d tx)", tip.Hash.Short(), tip.Height, source, len(b.Txs))
+			n.event("block", "new tip %s height %d (from %s, %d tx)", tip.Hash.Short(), tip.Height, source, len(b.Txs))
 		}
 	} else if res.Status == core.StatusSideChain {
-		n.event("fork", "bloco %s de %s guardado num ramo lateral (menos trabalho)", res.Hash.Short(), source)
+		n.event("fork", "block %s from %s stored on a side branch (less work)", res.Hash.Short(), source)
 	} else if res.Status == core.StatusOrphan {
-		n.event("orphan", "bloco órfão %s de %s: pai desconhecido, pedindo ancestrais", res.Hash.Short(), source)
+		n.event("orphan", "orphan block %s from %s: unknown parent, requesting ancestors", res.Hash.Short(), source)
 	}
 	return res, nil
 }
 
-// AcceptTx coloca a tx na mempool. Se ela "destravar" órfãs (filhas que
-// chegaram antes dela), essas também são aceitas e anunciadas.
+// AcceptTx puts the tx in the mempool. If it "unlocks" orphans (children that
+// arrived before it), those are accepted and announced too.
 func (n *Node) AcceptTx(tx *core.Tx, source string) (core.Hash, error) {
 	accepted, err := n.Mempool.Add(tx)
 	if err != nil {
@@ -279,19 +279,19 @@ func (n *Node) AcceptTx(tx *core.Tx, source string) (core.Hash, error) {
 	return accepted[0], nil
 }
 
-// MissingParents: pais desconhecidos de uma tx órfã (a rede os pede ao peer).
+// MissingParents: unknown parents of an orphan tx (the network requests them from the peer).
 func (n *Node) MissingParents(tx *core.Tx) []core.Hash { return n.Mempool.MissingParents(tx) }
 
-// SubmitBlock é usado pelo minerador local (equivalente ao submitblock).
+// SubmitBlock is used by the local miner (equivalent to submitblock).
 func (n *Node) SubmitBlock(b *core.Block) (*core.ProcessResult, error) {
-	res, err := n.ProcessBlock(b, "minerador-local")
+	res, err := n.ProcessBlock(b, "local-miner")
 	if err == nil && res.Status == core.StatusNewTip {
 		n.P2P.AnnounceBlock(res.Hash, nil)
 	}
 	return res, err
 }
 
-// SubmitTx é usado pela carteira (equivalente ao sendrawtransaction).
+// SubmitTx is used by the wallet (equivalent to sendrawtransaction).
 func (n *Node) SubmitTx(tx *core.Tx) (core.Hash, error) {
 	id, err := n.AcceptTx(tx, "api")
 	if err == nil {

@@ -1,3 +1,5 @@
+[English](FUTURE.md) | **Português (Brasil)**
+
 # Roadmap: para onde levar o mini-btc
 
 Três evoluções, da mais "local" (troca o motor de consenso) à mais "externa" (uma rede inteira em

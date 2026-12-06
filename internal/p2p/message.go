@@ -1,9 +1,9 @@
-// Package p2p implementa a rede: descoberta de peers, handshake, gossip de
-// endereços, sincronização de blocos (getblocks/inv/getdata) e retransmissão.
+// Package p2p implements the network: peer discovery, handshake, address
+// gossip, block synchronization (getblocks/inv/getdata) and relay.
 //
-// Formato no fio: um objeto JSON por linha {"type": "...", "payload": {...}}.
-// (O Bitcoin usa binário com magic bytes + checksum; JSON deixa tudo legível
-// com tcpdump/wireshark, o que é ótimo para estudar.)
+// Wire format: one JSON object per line {"type": "...", "payload": {...}}.
+// (Bitcoin uses binary with magic bytes + checksum; JSON keeps everything
+// readable with tcpdump/wireshark, which is great for studying.)
 package p2p
 
 import (
@@ -14,22 +14,22 @@ import (
 
 const (
 	ProtocolVersion = 1
-	MaxInvPerMsg    = 500 // como o Bitcoin: getblocks devolve até 500 hashes
+	MaxInvPerMsg    = 500 // like Bitcoin: getblocks returns up to 500 hashes
 	MaxAddrPerMsg   = 1000
 	MaxMessageSize  = 32 << 20
 )
 
 const (
-	MsgVersion   = "version" // apresentação: rede, gênesis, altura, trabalho
-	MsgVerack    = "verack"  // "ok, entendi sua versão"
-	MsgGetAddr   = "getaddr" // "me passa endereços de nós que você conhece"
-	MsgAddr      = "addr"    // lista de endereços
-	MsgInv       = "inv"     // "eu tenho estes blocos/tx" (só hashes)
-	MsgGetData   = "getdata" // "me manda o conteúdo destes hashes"
+	MsgVersion   = "version" // introduction: network, genesis, height, work
+	MsgVerack    = "verack"  // "ok, got your version"
+	MsgGetAddr   = "getaddr" // "give me addresses of nodes you know"
+	MsgAddr      = "addr"    // list of addresses
+	MsgInv       = "inv"     // "I have these blocks/txs" (hashes only)
+	MsgGetData   = "getdata" // "send me the contents of these hashes"
 	MsgNotFound  = "notfound"
 	MsgBlock     = "block"
 	MsgTx        = "tx"
-	MsgGetBlocks = "getblocks" // "eis meu locator; o que vem depois?"
+	MsgGetBlocks = "getblocks" // "here is my locator; what comes after it?"
 	MsgPing      = "ping"
 	MsgPong      = "pong"
 )
@@ -43,10 +43,10 @@ type VersionMsg struct {
 	Network    string    `json:"network"`
 	Protocol   int       `json:"protocol"`
 	Genesis    core.Hash `json:"genesis"`
-	NodeID     uint64    `json:"nodeId"` // nonce aleatório: detecta conexão consigo mesmo
+	NodeID     uint64    `json:"nodeId"` // random nonce: detects connections to ourselves
 	ListenPort int       `json:"listenPort"`
 	Height     int64     `json:"height"`
-	Work       string    `json:"work"` // trabalho acumulado (decimal)
+	Work       string    `json:"work"` // accumulated work (decimal)
 	UserAgent  string    `json:"userAgent"`
 	Time       int64     `json:"time"`
 }

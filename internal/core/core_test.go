@@ -21,7 +21,7 @@ func newKey(t *testing.T, seedByte byte) key {
 	return key{priv, pub, AddressFromPubKey(pub)}
 }
 
-// mine monta e minera um bloco sobre parent (para testes, sem minerador real).
+// mine builds and mines a block on top of parent (for tests, without a real miner).
 func mine(t *testing.T, c *Chain, parent Hash, height int64, payTo string, ts int64, txs ...*Tx) *Block {
 	t.Helper()
 	var fees int64
@@ -60,7 +60,7 @@ func mustProcess(t *testing.T, c *Chain, b *Block) *ProcessResult {
 	t.Helper()
 	res, err := c.ProcessBlock(b)
 	if err != nil {
-		t.Fatalf("bloco rejeitado: %v", err)
+		t.Fatalf("block rejected: %v", err)
 	}
 	return res
 }
@@ -73,23 +73,23 @@ func TestCompactRoundTrip(t *testing.T) {
 			t.Errorf("%08x -> %08x", bits, got)
 		}
 	}
-	// target do bloco gênesis do Bitcoin
+	// target of Bitcoin's genesis block
 	want, _ := new(big.Int).SetString("00000000ffff0000000000000000000000000000000000000000000000000000", 16)
 	if CompactToBig(0x1d00ffff).Cmp(want) != 0 {
-		t.Error("0x1d00ffff decodificado errado")
+		t.Error("0x1d00ffff decoded incorrectly")
 	}
 }
 
 func TestPoWRejected(t *testing.T) {
 	c := NewChain(TestParams)
 	b := mine(t, c, c.GenesisHash(), 1, newKey(t, 1).addr, ts(1))
-	// Procura um nonce que NÃO satisfaz o target.
+	// Look for a nonce that does NOT satisfy the target.
 	target := TargetBytes(b.Header.Bits)
 	for MeetsTarget(b.Hash(), &target) {
 		b.Header.Nonce++
 	}
 	if _, err := c.ProcessBlock(b); err == nil {
-		t.Fatal("bloco sem PoW foi aceito")
+		t.Fatal("block without PoW was accepted")
 	}
 }
 
@@ -106,31 +106,31 @@ func TestSpendAndDoubleSpend(t *testing.T) {
 		}
 		prev = b.Hash()
 	}
-	tx := spend(alice, cbOut, 10*Coin, bob.addr, 39*Coin) // 1 coin de taxa
+	tx := spend(alice, cbOut, 10*Coin, bob.addr, 39*Coin) // 1 coin fee
 	if fee, err := c.ValidateTx(tx); err != nil || fee != Coin {
-		t.Fatalf("tx válida rejeitada: fee=%d err=%v", fee, err)
+		t.Fatalf("valid tx rejected: fee=%d err=%v", fee, err)
 	}
 	b4 := mine(t, c, prev, 4, alice.addr, ts(4), tx)
 	mustProcess(t, c, b4)
 	if got := sum(c.UtxosFor(bob.addr)); got != 10*Coin {
-		t.Fatalf("bob tem %d", got)
+		t.Fatalf("bob has %d", got)
 	}
-	// Gasto duplo: mesma entrada em outra tx.
+	// Double spend: same input in another tx.
 	double := spend(alice, cbOut, 5*Coin, bob.addr, 0)
 	if _, err := c.ValidateTx(double); err == nil {
-		t.Fatal("gasto duplo aceito pela validação")
+		t.Fatal("double spend accepted by validation")
 	}
 	b5 := mine(t, c, b4.Hash(), 5, alice.addr, ts(5), double)
 	if _, err := c.ProcessBlock(b5); err != nil {
-		t.Fatalf("erro inesperado de cabeçalho: %v", err)
+		t.Fatalf("unexpected header error: %v", err)
 	}
 	if c.Tip().Hash != b4.Hash() {
-		t.Fatal("bloco com gasto duplo virou ponta")
+		t.Fatal("block with a double spend became the tip")
 	}
-	// Assinatura forjada: bob tenta gastar a saída da alice.
+	// Forged signature: bob tries to spend alice's output.
 	forged := spend(bob, OutPoint{b4.Txs[0].ID(), 0}, Coin, bob.addr, 0)
 	if _, err := c.ValidateTx(forged); err == nil {
-		t.Fatal("tx com chave errada aceita")
+		t.Fatal("tx with the wrong key accepted")
 	}
 }
 
@@ -142,18 +142,18 @@ func sum(us []AddressUtxo) (s int64) {
 }
 
 func TestCoinbaseMaturity(t *testing.T) {
-	c := NewChain(TestParams) // maturidade 2
+	c := NewChain(TestParams) // maturity 2
 	a := newKey(t, 1)
 	b1 := mine(t, c, c.GenesisHash(), 1, a.addr, ts(1))
 	mustProcess(t, c, b1)
 	tx := spend(a, OutPoint{b1.Txs[0].ID(), 0}, Coin, a.addr, 0)
 	if _, err := c.ValidateTx(tx); err == nil {
-		t.Fatal("coinbase imatura gasta")
+		t.Fatal("immature coinbase spent")
 	}
 	b2 := mine(t, c, b1.Hash(), 2, a.addr, ts(2))
 	mustProcess(t, c, b2)
 	if _, err := c.ValidateTx(tx); err != nil {
-		t.Fatalf("coinbase madura rejeitada: %v", err)
+		t.Fatalf("mature coinbase rejected: %v", err)
 	}
 }
 
@@ -168,12 +168,12 @@ func TestOverpayingCoinbase(t *testing.T) {
 	}
 	c.ProcessBlock(b)
 	if c.Tip().Height != 0 {
-		t.Fatal("coinbase pagando a mais foi aceita")
+		t.Fatal("overpaying coinbase was accepted")
 	}
 }
 
-// buildBranch minera n blocos a partir de parent usando uma cadeia "rascunho"
-// (cada partição da rede tem a sua visão).
+// buildBranch mines n blocks starting from parent using a "scratch" chain
+// (each network partition has its own view).
 func buildBranch(t *testing.T, scratch *Chain, parent Hash, startHeight int64, n int, payTo string, tsOffset int64, txs ...*Tx) []*Block {
 	var out []*Block
 	for i := 0; i < n; i++ {
@@ -192,11 +192,11 @@ func buildBranch(t *testing.T, scratch *Chain, parent Hash, startHeight int64, n
 
 func TestReorgToMostWork(t *testing.T) {
 	alice, bob := newKey(t, 1), newKey(t, 2)
-	// Tronco comum de 3 blocos.
+	// Common trunk of 3 blocks.
 	base := NewChain(TestParams)
 	common := buildBranch(t, base, base.GenesisHash(), 1, 3, alice.addr, 0)
 
-	// Partição A: 2 blocos, com uma tx alice->bob.
+	// Partition A: 2 blocks, with an alice->bob tx.
 	partA := NewChain(TestParams)
 	for _, b := range common {
 		mustProcess(t, partA, b)
@@ -204,23 +204,23 @@ func TestReorgToMostWork(t *testing.T) {
 	tx := spend(alice, OutPoint{common[0].Txs[0].ID(), 0}, 20*Coin, bob.addr, 30*Coin)
 	branchA := buildBranch(t, partA, common[2].Hash(), 4, 2, alice.addr, 1, tx)
 
-	// Partição B: 4 blocos (mais trabalho), sem a tx.
+	// Partition B: 4 blocks (more work), without the tx.
 	partB := NewChain(TestParams)
 	for _, b := range common {
 		mustProcess(t, partB, b)
 	}
 	branchB := buildBranch(t, partB, common[2].Hash(), 4, 4, bob.addr, 2)
 
-	// Nó que viu a partição A primeiro.
+	// Node that saw partition A first.
 	node := NewChain(TestParams)
 	mp := NewMempool(node)
 	for _, b := range append(append([]*Block{}, common...), branchA...) {
 		mustProcess(t, node, b)
 	}
 	if node.Tip().Hash != branchA[1].Hash() {
-		t.Fatal("deveria estar no ramo A")
+		t.Fatal("should be on branch A")
 	}
-	// Redes se juntam: chegam os blocos de B.
+	// Networks merge: B's blocks arrive.
 	disconnected := 0
 	for i, b := range branchB {
 		res := mustProcess(t, node, b)
@@ -228,27 +228,27 @@ func TestReorgToMostWork(t *testing.T) {
 			mp.Update(res)
 		}
 		disconnected += len(res.Disconnected)
-		// Com 2 blocos B empata em trabalho (fica em A); com 3 passa A e reorganiza.
+		// With 2 blocks B ties on work (stays on A); with 3 it overtakes A and reorgs.
 		if i == 1 && node.Tip().Hash != branchA[1].Hash() {
-			t.Fatal("empate não deveria trocar de ramo")
+			t.Fatal("a tie should not switch branches")
 		}
 		if i == 2 && len(res.Disconnected) != 2 {
-			t.Fatalf("reorg deveria acontecer no 3º bloco de B")
+			t.Fatalf("reorg should happen at B's 3rd block")
 		}
 	}
 	if node.Tip().Hash != branchB[3].Hash() {
-		t.Fatalf("não reorganizou para o ramo com mais trabalho")
+		t.Fatalf("did not reorganize onto the branch with more work")
 	}
 	if disconnected != 2 {
-		t.Fatalf("esperava 2 desconectados, veio %d", disconnected)
+		t.Fatalf("expected 2 disconnected, got %d", disconnected)
 	}
-	// A tx do ramo A não está no ramo B: deve voltar para a mempool.
+	// The tx from branch A is not on branch B: it must return to the mempool.
 	if !mp.Has(tx.ID()) {
-		t.Fatal("tx do ramo abandonado não voltou à mempool")
+		t.Fatal("tx from the abandoned branch did not return to the mempool")
 	}
-	// UTXO coerente com o ramo B: bob só tem as recompensas dos 4 blocos.
+	// UTXO consistent with branch B: bob only has the rewards of the 4 blocks.
 	if got := sum(node.UtxosFor(bob.addr)); got != 4*50*Coin {
-		t.Fatalf("saldo de bob após reorg = %d", got)
+		t.Fatalf("bob's balance after reorg = %d", got)
 	}
 }
 
@@ -262,7 +262,7 @@ func TestEqualWorkKeepsFirstSeen(t *testing.T) {
 		mustProcess(t, c, x)
 	}
 	if c.Tip().Hash != b1[1].Hash() {
-		t.Fatal("empate deveria manter o primeiro ramo visto")
+		t.Fatal("a tie should keep the first branch seen")
 	}
 }
 
@@ -271,7 +271,7 @@ func TestInvalidBranchWithMoreWorkIsIgnored(t *testing.T) {
 	sA := NewChain(TestParams)
 	good := buildBranch(t, sA, sA.GenesisHash(), 1, 2, a.addr, 0)
 
-	// Ramo "mais pesado" com uma tx que gasta uma saída inexistente.
+	// "Heavier" branch with a tx that spends a nonexistent output.
 	sB := NewChain(TestParams)
 	bad := []*Block{}
 	parent := sB.GenesisHash()
@@ -295,7 +295,7 @@ func TestInvalidBranchWithMoreWorkIsIgnored(t *testing.T) {
 		c.ProcessBlock(b)
 	}
 	if c.Tip().Hash != good[1].Hash() {
-		t.Fatalf("seguiu ramo inválido; altura %d", c.Tip().Height)
+		t.Fatalf("followed an invalid branch; height %d", c.Tip().Height)
 	}
 }
 
@@ -304,15 +304,15 @@ func TestOrphansAreAdopted(t *testing.T) {
 	s := NewChain(TestParams)
 	blocks := buildBranch(t, s, s.GenesisHash(), 1, 5, a.addr, 0)
 	c := NewChain(TestParams)
-	for i := len(blocks) - 1; i >= 1; i-- { // chegam fora de ordem
+	for i := len(blocks) - 1; i >= 1; i-- { // they arrive out of order
 		res := mustProcess(t, c, blocks[i])
 		if res.Status != StatusOrphan || res.MissingRoot != blocks[i-1].Hash() {
-			t.Fatalf("esperava órfão faltando %s, veio %s / %s", blocks[i-1].Hash().Short(), res.Status, res.MissingRoot.Short())
+			t.Fatalf("expected orphan missing %s, got %s / %s", blocks[i-1].Hash().Short(), res.Status, res.MissingRoot.Short())
 		}
 	}
 	res := mustProcess(t, c, blocks[0])
 	if c.Tip().Height != 5 || len(res.Accepted) != 5 {
-		t.Fatalf("órfãos não adotados: altura %d", c.Tip().Height)
+		t.Fatalf("orphans not adopted: height %d", c.Tip().Height)
 	}
 }
 
@@ -325,18 +325,18 @@ func TestDifficultyRetarget(t *testing.T) {
 	a := newKey(t, 1)
 	start := BigToCompact(p.PowLimit)
 	parent := c.GenesisHash()
-	// Blocos a cada 1s (10x mais rápido que o alvo) => dificuldade sobe 4x (limite).
+	// Blocks every 1s (10x faster than the target) => difficulty rises 4x (the clamp).
 	for h := int64(1); h <= 5; h++ {
 		b := mine(t, c, parent, h, a.addr, p.GenesisTime+h)
 		mustProcess(t, c, b)
 		parent = b.Hash()
 		if h < 5 && b.Header.Bits != start {
-			t.Fatal("ajustou antes do intervalo")
+			t.Fatal("retargeted before the interval")
 		}
 		if h == 5 {
 			ratio := new(big.Int).Div(CompactToBig(start), CompactToBig(b.Header.Bits))
 			if ratio.Int64() != 4 {
-				t.Fatalf("esperava target 4x menor, razão %d", ratio)
+				t.Fatalf("expected a 4x smaller target, ratio %d", ratio)
 			}
 		}
 	}
@@ -348,13 +348,13 @@ func TestLocatorAndBlocksAfter(t *testing.T) {
 	blocks := buildBranch(t, c, c.GenesisHash(), 1, 30, a.addr, 0)
 	loc := c.Locator()
 	if loc[0] != blocks[29].Hash() || loc[len(loc)-1] != c.GenesisHash() {
-		t.Fatal("locator mal formado")
+		t.Fatal("malformed locator")
 	}
 	if len(loc) >= 30 {
-		t.Fatalf("locator deveria ser logarítmico, tem %d", len(loc))
+		t.Fatalf("locator should be logarithmic, has %d", len(loc))
 	}
 	got := c.BlocksAfter([]Hash{blocks[9].Hash()}, Hash{}, 500)
 	if len(got) != 20 || got[0] != blocks[10].Hash() {
-		t.Fatalf("BlocksAfter devolveu %d", len(got))
+		t.Fatalf("BlocksAfter returned %d", len(got))
 	}
 }

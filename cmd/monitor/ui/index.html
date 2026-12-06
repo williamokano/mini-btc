@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mini-btc · topologia ao vivo</title>
+<title>mini-btc · live topology</title>
 <style>
   :root { --bg:#0b0e13; --panel:#131820; --line:#273040; --text:#e7ecf3; --muted:#8d98a8; --accent:#f7931a; --ok:#3fb950; --bad:#f85149; }
   * { box-sizing: border-box; }
@@ -41,6 +41,9 @@
   #tip { position: fixed; pointer-events: none; background: #0f141b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px ui-monospace, monospace; display: none; z-index: 5; white-space: pre; }
   a { color: #58a6ff; }
   .help { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.5; }
+  .langtog { font-size: 12px; color: var(--muted); margin-left: 6px; }
+  .langtog a { color: var(--muted); cursor: pointer; text-decoration: none; }
+  .langtog a.on { color: var(--accent); font-weight: 700; }
   label.opt { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
 </style>
 </head>
@@ -48,31 +51,117 @@
 <div id="stage"><svg id="svg"><g id="edges"></g><g id="nodes"></g></svg></div>
 <div id="tip"></div>
 <aside>
-  <h1><b>₿</b> mini-btc · topologia</h1>
-  <div class="live"><span class="dot" id="live"></span><span id="livetxt">conectando…</span></div>
+  <h1><b>₿</b> mini-btc · <span data-i18n="h1">topology</span> <span class="langtog" style="font-weight:400"><a data-lang="en">EN</a> | <a data-lang="pt-BR">PT-BR</a></span></h1>
+  <div class="live"><span class="dot" id="live"></span><span id="livetxt" data-i18n="connecting">connecting…</span></div>
   <div class="stats">
-    <div class="stat"><div class="v" id="sNodes">-</div><div class="k">nós online</div></div>
-    <div class="stat"><div class="v" id="sEdges">-</div><div class="k">conexões TCP</div></div>
-    <div class="stat" id="sCompBox"><div class="v" id="sComp">-</div><div class="k">partições</div></div>
-    <div class="stat" id="sChainBox"><div class="v" id="sChains">-</div><div class="k">pontas distintas</div></div>
-    <div class="stat"><div class="v" id="sDeg">-</div><div class="k">grau médio</div></div>
-    <div class="stat"><div class="v" id="sMem">-</div><div class="k">tx em mempools</div></div>
+    <div class="stat"><div class="v" id="sNodes">-</div><div class="k" data-i18n="k.nodes"></div></div>
+    <div class="stat"><div class="v" id="sEdges">-</div><div class="k" data-i18n="k.edges"></div></div>
+    <div class="stat" id="sCompBox"><div class="v" id="sComp">-</div><div class="k" data-i18n="k.comp"></div></div>
+    <div class="stat" id="sChainBox"><div class="v" id="sChains">-</div><div class="k" data-i18n="k.chains"></div></div>
+    <div class="stat"><div class="v" id="sDeg">-</div><div class="k" data-i18n="k.deg"></div></div>
+    <div class="stat"><div class="v" id="sMem">-</div><div class="k" data-i18n="k.mem"></div></div>
   </div>
-  <h2>Cadeias (por trabalho acumulado)</h2>
+  <h2 data-i18n="chainsTitle"></h2>
   <div id="chains"></div>
-  <label class="opt"><input type="checkbox" id="optGroup" checked> agrupar nós pela cadeia</label>
-  <label class="opt"><input type="checkbox" id="optHot" checked> destacar propagação de blocos</label>
-  <div class="help">
-    Atualização em tempo real via <b>Server-Sent Events</b> (<code>/api/stream</code>). Cada nó é um container;
+  <label class="opt"><input type="checkbox" id="optGroup" checked> <span data-i18n="optGroup"></span></label>
+  <label class="opt"><input type="checkbox" id="optHot" checked> <span data-i18n="optHot"></span></label>
+  <div class="help" data-i18n="help"></div>
+</aside>
+
+<script>
+// ---------------- i18n ----------------
+// Language: ?lang=, else localStorage "minibtc.lang" (shared by all UIs), else 'en'.
+const I18N = {
+  en: {
+    title: 'mini-btc · live topology',
+    h1: 'topology',
+    connecting: 'connecting…',
+    live: 'live',
+    reconnecting: 'reconnecting…',
+    'k.nodes': 'nodes online',
+    'k.edges': 'TCP connections',
+    'k.comp': 'partitions',
+    'k.chains': 'distinct tips',
+    'k.deg': 'average degree',
+    'k.mem': 'tx in mempools',
+    chainsTitle: 'Chains (by accumulated work)',
+    optGroup: 'group nodes by chain',
+    optHot: 'highlight block propagation',
+    help: `Real-time updates via <b>Server-Sent Events</b> (<code>/api/stream</code>). Each node is a container;
+    edges are P2P TCP connections. Each node opens at most <b>8 outbound connections</b> and accepts up to 32 inbound,
+    which is why the network is a partial mesh. A <b>pulse</b> means the node just changed its tip: watch each block's
+    propagation wave. Node size = number of connections. <b style="color:var(--bad)">Red ring + ⚠</b> = the node
+    detected it may be in a smaller partition (slow blocks, peer loss or a heavier chain announced on the secondary channel). Drag nodes to rearrange.<br><br>
+    <a href="/explorer/" target="_blank">open the explorer (blocks, mempool, wallets) ↗</a>`,
+    mostWork: 'MOST WORK',
+    work: 'work {w}',
+    nNodes: '{n} node(s)',
+    'tip.alert': '⚠ ALERT: {w}',
+    'tip.body': 'height   {height}\ntip      {tip}…\npeers    {peers} ({out} outbound, {in} inbound)\nknows    {addrs} addresses\nmempool  {mempool}\nblocks   {blocks} in tree (all branches)',
+    offline: 'offline',
+    'warn.slow-blocks': 'slow blocks',
+    'warn.peer-loss': 'peer loss',
+    'warn.heavier-external-chain': 'heavier external chain',
+  },
+  'pt-BR': {
+    title: 'mini-btc · topologia ao vivo',
+    h1: 'topologia',
+    connecting: 'conectando…',
+    live: 'ao vivo',
+    reconnecting: 'reconectando…',
+    'k.nodes': 'nós online',
+    'k.edges': 'conexões TCP',
+    'k.comp': 'partições',
+    'k.chains': 'pontas distintas',
+    'k.deg': 'grau médio',
+    'k.mem': 'tx em mempools',
+    chainsTitle: 'Cadeias (por trabalho acumulado)',
+    optGroup: 'agrupar nós pela cadeia',
+    optHot: 'destacar propagação de blocos',
+    help: `Atualização em tempo real via <b>Server-Sent Events</b> (<code>/api/stream</code>). Cada nó é um container;
     arestas são conexões TCP P2P. Cada nó abre no máximo <b>8 conexões de saída</b> e aceita até 32 de entrada,
     por isso a rede é uma malha parcial. Um <b>pulso</b> indica que o nó acabou de mudar de ponta: veja a onda de
     propagação de cada bloco. Tamanho do nó = número de conexões. <b style="color:var(--bad)">Anel vermelho + ⚠</b> = o nó
     detectou que pode estar numa partição menor (blocos lentos, queda de peers ou uma cadeia mais pesada anunciada no canal secundário). Arraste os nós para reorganizar.<br><br>
-    <a href="/explorer/" target="_blank">abrir o explorador (blocos, mempool, carteiras) ↗</a>
-  </div>
-</aside>
+    <a href="/explorer/" target="_blank">abrir o explorador (blocos, mempool, carteiras) ↗</a>`,
+    mostWork: 'MAIS TRABALHO',
+    work: 'trabalho {w}',
+    nNodes: '{n} nó(s)',
+    'tip.alert': '⚠ ALERTA: {w}',
+    'tip.body': 'altura   {height}\nponta    {tip}…\npeers    {peers} ({out} saída, {in} entrada)\nconhece  {addrs} endereços\nmempool  {mempool}\nblocos   {blocks} na árvore (todos os ramos)',
+    offline: 'offline',
+    // pt-BR shows the server identifiers as before
+    'warn.slow-blocks': 'slow-blocks',
+    'warn.peer-loss': 'peer-loss',
+    'warn.heavier-external-chain': 'heavier-external-chain',
+  },
+};
+const LANG = (() => {
+  const pick = (v) => v && Object.keys(I18N).find(k => k.toLowerCase() === v.toLowerCase());
+  return pick(new URLSearchParams(location.search).get('lang')) || pick(localStorage.getItem('minibtc.lang')) || 'en';
+})();
+const LOCALE = LANG === 'pt-BR' ? 'pt-BR' : 'en-US';
+function t(key, vars) {
+  let s = I18N[LANG][key] ?? I18N.en[key] ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  return s;
+}
+// Warning kinds come from the server as identifiers; only their display is translated.
+const warnLabel = (w) => (('warn.' + w) in I18N[LANG] ? t('warn.' + w) : w);
+function applyI18n() {
+  document.documentElement.lang = LANG;
+  document.title = t('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.innerHTML = t(el.dataset.i18n); });
+  document.querySelectorAll('.langtog a').forEach(a => {
+    a.classList.toggle('on', a.dataset.lang === LANG);
+    a.onclick = () => {
+      localStorage.setItem('minibtc.lang', a.dataset.lang);
+      const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString();
+    };
+  });
+}
+applyI18n();
 
-<script>
 const $ = s => document.querySelector(s);
 const NS = 'http://www.w3.org/2000/svg';
 const palette = ['#f7931a', '#d2a8ff', '#3fb950', '#58a6ff', '#ff7b72', '#e3b341', '#79c0ff'];
@@ -80,11 +169,11 @@ const sim = new Map();       // nodeId/ip -> {x,y,vx,vy,el,...}
 let snap = null, chainColor = new Map(), dragging = null, warm = 0;
 const lastTip = new Map();
 
-// ---------------- tempo real ----------------
+// ---------------- real time ----------------
 function connect() {
   const es = new EventSource('/api/stream');
-  es.onopen = () => { $('#live').classList.add('on'); $('#livetxt').textContent = 'ao vivo'; };
-  es.onerror = () => { $('#live').classList.remove('on'); $('#livetxt').textContent = 'reconectando…'; };
+  es.onopen = () => { $('#live').classList.add('on'); $('#livetxt').textContent = t('live'); };
+  es.onerror = () => { $('#live').classList.remove('on'); $('#livetxt').textContent = t('reconnecting'); };
   es.onmessage = ev => update(JSON.parse(ev.data));
 }
 
@@ -103,7 +192,7 @@ function update(s) {
       const a = (sim.size / 26) * Math.PI * 2 + Math.random() * 0.2;
       const R = Math.min(W, H) * 0.35;
       p = { x: W / 2 + Math.cos(a) * R, y: H / 2 + Math.sin(a) * R, vx: 0, vy: 0 };
-      warm = 200; // novos nós: estabiliza o layout antes de desenhar
+      warm = 200; // new nodes: settle the layout before drawing
       p.el = document.createElementNS(NS, 'g');
       p.el.classList.add('gnode');
       p.el.innerHTML = '<circle class="body"></circle><text class="node-label" dy="4"></text><text class="node-sub"></text><text class="warnmark"></text>';
@@ -113,7 +202,7 @@ function update(s) {
       $('#nodes').appendChild(p.el);
       sim.set(k, p);
     }
-    // pulso quando a ponta muda (o bloco chegou a este nó)
+    // pulse when the tip changes (the block reached this node)
     if (n.online && lastTip.has(k) && lastTip.get(k) !== n.tip) pulse(p, chainColor.get(n.tip));
     if (n.online) lastTip.set(k, n.tip);
     p.n = n;
@@ -158,8 +247,8 @@ function renderPanel(s) {
   $('#sMem').textContent = online.reduce((a, n) => a + n.mempool, 0);
   $('#chains').innerHTML = (s.chains || []).map((c, i) => `
     <div class="chain" style="--c:${chainColor.get(c.tip)}">
-      <div class="top"><span>#${c.height} · ${c.tip.slice(0, 12)}</span>${i === 0 ? '<span class="best">MAIS TRABALHO</span>' : ''}</div>
-      <div class="top muted"><span>trabalho ${BigInt(c.work).toLocaleString('pt-BR')}</span><span>${c.nodes.length} nó(s)</span></div>
+      <div class="top"><span>#${c.height} · ${c.tip.slice(0, 12)}</span>${i === 0 ? `<span class="best">${t('mostWork')}</span>` : ''}</div>
+      <div class="top muted"><span>${t('work', { w: BigInt(c.work).toLocaleString(LOCALE) })}</span><span>${t('nNodes', { n: c.nodes.length })}</span></div>
       <div class="nodes">${c.nodes.join(', ')}</div>
     </div>`).join('');
 }
@@ -170,8 +259,9 @@ function showTip(e, n) {
   t.style.display = 'block';
   t.style.left = (e.clientX + 14) + 'px'; t.style.top = (e.clientY + 10) + 'px';
   t.textContent = n.online
-    ? `${n.name}  (${n.ip})${(n.warnings || []).length ? '\n⚠ ALERTA: ' + n.warnings.join(', ') : ''}\naltura   ${n.height}\nponta    ${n.tip.slice(0, 16)}…\npeers    ${n.peers} (${n.outbound} saída, ${n.inbound} entrada)\nconhece  ${n.knownAddrs} endereços\nmempool  ${n.mempool}\nblocos   ${n.blocks} na árvore (todos os ramos)`
-    : `${n.name} (${n.ip})\noffline`;
+    ? `${n.name}  (${n.ip})${(n.warnings || []).length ? '\n' + t('tip.alert', { w: n.warnings.map(warnLabel).join(', ') }) : ''}\n` +
+      t('tip.body', { height: n.height, tip: n.tip.slice(0, 16), peers: n.peers, out: n.outbound, in: n.inbound, addrs: n.knownAddrs, mempool: n.mempool, blocks: n.blocks })
+    : `${n.name} (${n.ip})\n${t('offline')}`;
 }
 
 addEventListener('pointermove', e => {
@@ -181,13 +271,13 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => dragging = null);
 
-// ---------------- física (força dirigida) ----------------
+// ---------------- physics (force-directed) ----------------
 const MAX_V = 12;
 function physics() {
   const W = $('#stage').clientWidth, H = $('#stage').clientHeight;
   const ps = [...sim.values()];
   const group = $('#optGroup').checked;
-  // repulsão entre todos (distância mínima evita "explosões" com nós sobrepostos)
+  // repulsion between all (a minimum distance avoids "explosions" with overlapping nodes)
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const a = ps[i], b = ps[j];
     let dx = a.x - b.x, dy = a.y - b.y;
@@ -196,7 +286,7 @@ function physics() {
     if (dx === 0 && dy === 0) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; }
     a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d;
   }
-  // molas nas arestas
+  // springs on edges
   for (const e of snap?.edges || []) {
     const a = sim.get(e.from), b = sim.get(e.to);
     if (!a || !b) continue;
@@ -204,7 +294,7 @@ function physics() {
     const f = (d - 110) * 0.004;
     a.vx += f * dx / d; a.vy += f * dy / d; b.vx -= f * dx / d; b.vy -= f * dy / d;
   }
-  // atração para o centro do grupo (mesma cadeia) e para o centro da tela
+  // attraction to the group center (same chain) and to the screen center
   const centers = new Map();
   if (group) {
     for (const p of ps) {
@@ -258,7 +348,7 @@ function draw() {
     p.el.querySelector('.node-label').textContent = n.name || '?';
     const sub = p.el.querySelector('.node-sub');
     sub.setAttribute('y', r + 13);
-    sub.textContent = n.online ? `#${n.height}` : 'offline';
+    sub.textContent = n.online ? `#${n.height}` : t('offline');
     if (p.pulseEl) { p.pulseEl.setAttribute('cx', p.x); p.pulseEl.setAttribute('cy', p.y); }
   }
 }

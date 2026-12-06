@@ -8,21 +8,21 @@ import (
 	"minibtc/internal/core"
 )
 
-// WalletUtxo é uma UTXO com o que uma carteira precisa para decidir se pode gastá-la.
+// WalletUtxo is a UTXO plus what a wallet needs to decide whether it can spend it.
 type WalletUtxo struct {
 	core.AddressUtxo
 	Confirmations  int64 `json:"confirmations"`
-	SpentInMempool bool  `json:"spentInMempool"` // já há uma tx pendente gastando
+	SpentInMempool bool  `json:"spentInMempool"` // a pending tx already spends it
 }
 
-// WalletInfo é a visão de um endereço para carteiras (GUI): UTXOs com
-// confirmações, tx pendentes na mempool e histórico recente.
+// WalletInfo is the wallet-facing (GUI) view of an address: UTXOs with
+// confirmations, pending txs in the mempool, and recent history.
 type WalletInfo struct {
 	Address          string             `json:"address"`
 	TipHeight        int64              `json:"tipHeight"`
 	TipTime          int64              `json:"tipTime"`
-	TargetSpacing    int64              `json:"targetSpacing"`    // segundos
-	CoinbaseMaturity int64              `json:"coinbaseMaturity"` // blocos
+	TargetSpacing    int64              `json:"targetSpacing"`    // seconds
+	CoinbaseMaturity int64              `json:"coinbaseMaturity"` // blocks
 	Utxos            []WalletUtxo       `json:"utxos"`
 	Pending          []core.PendingItem `json:"pending"`
 	History          []core.HistoryItem `json:"history"`
@@ -51,7 +51,7 @@ func (n *Node) WalletInfo(addr string, historyBlocks int64) WalletInfo {
 func (n *Node) walletHandler(w http.ResponseWriter, r *http.Request) {
 	addr := r.PathValue("addr")
 	if !core.ValidAddress(addr) {
-		writeErr(w, 400, errors.New("endereço inválido"))
+		writeErr(w, 400, errors.New("invalid address"))
 		return
 	}
 	blocks, _ := strconv.ParseInt(r.URL.Query().Get("blocks"), 10, 64)
@@ -61,17 +61,17 @@ func (n *Node) walletHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, n.WalletInfo(addr, blocks))
 }
 
-// BlockSummary: resumo de um bloco para listagens (explorador / análises).
+// BlockSummary: a block summary for listings (explorer / analyses).
 type BlockSummary struct {
 	Height     int64     `json:"height"`
 	Hash       core.Hash `json:"hash"`
 	Time       int64     `json:"time"`
-	Interval   int64     `json:"interval"` // segundos desde o bloco anterior
+	Interval   int64     `json:"interval"` // seconds since the previous block
 	Txs        int       `json:"txs"`
 	Fees       int64     `json:"fees"`
-	Reward     int64     `json:"reward"` // subsídio + taxas pagos na coinbase
+	Reward     int64     `json:"reward"` // subsidy + fees paid in the coinbase
 	Miner      string    `json:"miner"`
-	MinFeeRate float64   `json:"minFeeRate"` // sat/byte da tx mais barata incluída
+	MinFeeRate float64   `json:"minFeeRate"` // sat/byte of the cheapest included tx
 	MaxFeeRate float64   `json:"maxFeeRate"`
 	Size       int       `json:"size"`
 }
@@ -128,7 +128,7 @@ func (n *Node) blocksHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// txHandler: onde está uma transação? Mempool (com tempo de espera) ou bloco.
+// txHandler: where is a transaction? Mempool (with waiting time) or a block.
 func (n *Node) txHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := core.HashFromHex(r.PathValue("txid"))
 	if err != nil {
@@ -144,7 +144,7 @@ func (n *Node) txHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	tx, loc := n.Chain.LocateTx(id)
 	if tx == nil {
-		writeErr(w, 404, errors.New("transação desconhecida (nem na mempool, nem na cadeia ativa)"))
+		writeErr(w, 404, errors.New("unknown transaction (neither in the mempool nor in the active chain)"))
 		return
 	}
 	fees, _ := n.Chain.BlockFees(n.Chain.GetBlock(loc.BlockHash))

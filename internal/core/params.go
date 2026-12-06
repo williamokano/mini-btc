@@ -5,24 +5,24 @@ import (
 	"time"
 )
 
-// Coin é a unidade inteira; valores são guardados em "satoshis" (1e-8).
+// Coin is one whole unit; amounts are stored in "satoshis" (1e-8).
 const Coin int64 = 100_000_000
 
-// Params agrupa as regras de consenso. Todos os nós de uma rede PRECISAM usar
-// exatamente os mesmos parâmetros, senão discordam sobre o que é válido (fork).
+// Params groups the consensus rules. Every node on a network MUST use exactly
+// the same parameters, otherwise they disagree about what is valid (fork).
 type Params struct {
-	NetworkID        string        // separa redes (ex.: "dev", "test")
-	PowLimit         *big.Int      // alvo mais fácil permitido (dificuldade mínima)
-	TargetSpacing    time.Duration // tempo-alvo entre blocos (Bitcoin: 10 min)
-	RetargetInterval int64         // de quantos em quantos blocos ajusta a dificuldade (Bitcoin: 2016)
-	InitialReward    int64         // subsídio do bloco (Bitcoin: 50 BTC)
-	HalvingInterval  int64         // blocos até cortar o subsídio pela metade (Bitcoin: 210000)
-	CoinbaseMaturity int64         // blocos até a recompensa poder ser gasta (Bitcoin: 100)
-	MaxFutureDrift   time.Duration // quanto no futuro um timestamp pode estar (Bitcoin: 2h)
-	MaxBlockTxs      int           // limite de transações por bloco (simplificação do limite em bytes)
+	NetworkID        string        // separates networks (e.g. "dev", "test")
+	PowLimit         *big.Int      // easiest allowed target (minimum difficulty)
+	TargetSpacing    time.Duration // target time between blocks (Bitcoin: 10 min)
+	RetargetInterval int64         // how many blocks between difficulty adjustments (Bitcoin: 2016)
+	InitialReward    int64         // block subsidy (Bitcoin: 50 BTC)
+	HalvingInterval  int64         // blocks until the subsidy is halved (Bitcoin: 210000)
+	CoinbaseMaturity int64         // blocks until the reward can be spent (Bitcoin: 100)
+	MaxFutureDrift   time.Duration // how far in the future a timestamp may be (Bitcoin: 2h)
+	MaxBlockTxs      int           // max transactions per block (a simplification of the byte limit)
 	GenesisTime      int64
 	GenesisMessage   string
-	SkipPoWCheck     bool // apenas para testes unitários
+	SkipPoWCheck     bool // unit tests only
 }
 
 func powLimit(bits uint) *big.Int {
@@ -30,8 +30,8 @@ func powLimit(bits uint) *big.Int {
 	return l.Sub(l, big.NewInt(1))
 }
 
-// DevParams: rede de laboratório. Dificuldade inicial baixa (~2^18 hashes por
-// bloco) e ajuste rápido, para que uma CPU encontre blocos em segundos.
+// DevParams: lab network. Low initial difficulty (~2^18 hashes per block) and
+// fast retargeting, so a single CPU finds blocks in seconds.
 var DevParams = &Params{
 	NetworkID:        "minibtc-dev",
 	PowLimit:         powLimit(18),
@@ -42,16 +42,16 @@ var DevParams = &Params{
 	CoinbaseMaturity: 10,
 	MaxFutureDrift:   2 * time.Minute,
 	MaxBlockTxs:      1000,
-	GenesisTime:      1231006505, // 03/Jan/2009, o mesmo instante do gênesis do Bitcoin
+	GenesisTime:      1231006505, // 03/Jan/2009, the same instant as Bitcoin's genesis
 	GenesisMessage:   "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks / mini-btc",
 }
 
-// TestParams: dificuldade quase nula, para testes rodarem instantaneamente.
+// TestParams: near-zero difficulty, so tests run instantly.
 var TestParams = &Params{
 	NetworkID:        "minibtc-test",
 	PowLimit:         powLimit(4),
 	TargetSpacing:    time.Second,
-	RetargetInterval: 1_000_000, // praticamente sem ajuste
+	RetargetInterval: 1_000_000, // effectively no retargeting
 	InitialReward:    50 * Coin,
 	HalvingInterval:  1000,
 	CoinbaseMaturity: 2,
@@ -61,7 +61,7 @@ var TestParams = &Params{
 	GenesisMessage:   "test genesis",
 }
 
-// BlockSubsidy devolve a recompensa (sem taxas) de um bloco nessa altura.
+// BlockSubsidy returns the reward (excluding fees) for a block at this height.
 func (p *Params) BlockSubsidy(height int64) int64 {
 	halvings := height / p.HalvingInterval
 	if halvings >= 63 {

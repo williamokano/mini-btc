@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// spendOut gasta a saída idx de parent (valor total menos fee) para "to".
+// spendOut spends output idx of parent (full value minus fee) to "to".
 func spendOut(k key, parent *Tx, idx uint32, to string, fee int64) *Tx {
 	v := parent.Outputs[idx].Value - fee
 	tx := &Tx{Version: 1, Inputs: []TxIn{{Prev: OutPoint{parent.ID(), idx}, PubKey: Bytes(k.pub)}}, Outputs: []TxOut{{Value: v, Address: to}}}
@@ -15,7 +15,7 @@ func spendOut(k key, parent *Tx, idx uint32, to string, fee int64) *Tx {
 	return tx
 }
 
-// matureChain cria uma cadeia em que a coinbase do bloco 1 (de k) já pode ser gasta.
+// matureChain creates a chain in which block 1's coinbase (paying k) can already be spent.
 func matureChain(t *testing.T, k key) (*Chain, *Block) {
 	c := NewChain(TestParams)
 	blocks := buildBranch(t, c, c.GenesisHash(), 1, int(TestParams.CoinbaseMaturity)+1, k.addr, 0)
@@ -26,24 +26,24 @@ func TestMempoolAcceptsUnconfirmedChain(t *testing.T) {
 	a := newKey(t, 1)
 	c, b1 := matureChain(t, a)
 	mp := NewMempool(c)
-	parent := spendOut(a, b1.Txs[0], 0, a.addr, 1000) // taxa baixa
-	child := spendOut(a, parent, 0, a.addr, 5*Coin)   // taxa alta
+	parent := spendOut(a, b1.Txs[0], 0, a.addr, 1000) // low fee
+	child := spendOut(a, parent, 0, a.addr, 5*Coin)   // high fee
 	grandchild := spendOut(a, child, 0, a.addr, 1000)
 	for _, tx := range []*Tx{parent, child, grandchild} {
 		if _, err := mp.Add(tx); err != nil {
-			t.Fatalf("tx da cadeia rejeitada: %v", err)
+			t.Fatalf("chained tx rejected: %v", err)
 		}
 	}
-	// Gasto duplo de uma saída que só existe na mempool.
+	// Double spend of an output that exists only in the mempool.
 	if _, err := mp.Add(spendOut(a, parent, 0, a.addr, 2000)); err == nil {
-		t.Fatal("conflito na mempool aceito")
+		t.Fatal("mempool conflict accepted")
 	}
-	// A filha paga mais, mas o pai precisa vir antes no bloco.
+	// The child pays more, but the parent must come first in the block.
 	e := mp.Entries()
 	if len(e) != 3 || e[0].ID != parent.ID() || e[1].ID != child.ID() || e[2].Depth != 2 {
-		t.Fatalf("ordem topológica errada: %v %v %v", e[0].ID.Short(), e[1].ID.Short(), e[2].ID.Short())
+		t.Fatalf("wrong topological order: %v %v %v", e[0].ID.Short(), e[1].ID.Short(), e[2].ID.Short())
 	}
-	// E um bloco montado nessa ordem é válido.
+	// And a block built in that order is valid.
 	var txs []*Tx
 	for _, x := range e {
 		txs = append(txs, x.Tx)
@@ -52,7 +52,7 @@ func TestMempoolAcceptsUnconfirmedChain(t *testing.T) {
 	b := mine(t, c, tip.Hash, tip.Height+1, a.addr, ts(tip.Height+1), txs...)
 	mustProcess(t, c, b)
 	if c.Tip().Hash != b.Hash() {
-		t.Fatal("bloco com cadeia de tx não virou ponta")
+		t.Fatal("block with a tx chain did not become the tip")
 	}
 }
 
@@ -63,17 +63,17 @@ func TestOrphanTxAdoptedWhenParentArrives(t *testing.T) {
 	parent := spendOut(a, b1.Txs[0], 0, a.addr, 1000)
 	child := spendOut(a, parent, 0, a.addr, 1000)
 	if _, err := mp.Add(child); !errors.Is(err, ErrOrphanTx) {
-		t.Fatalf("esperava ErrOrphanTx, veio %v", err)
+		t.Fatalf("expected ErrOrphanTx, got %v", err)
 	}
 	if mp := mp.MissingParents(child); len(mp) != 1 || mp[0] != parent.ID() {
-		t.Fatal("MissingParents deveria apontar o pai")
+		t.Fatal("MissingParents should point to the parent")
 	}
 	accepted, err := mp.Add(parent)
 	if err != nil || len(accepted) != 2 || accepted[1] != child.ID() {
-		t.Fatalf("órfã não adotada: %v %v", accepted, err)
+		t.Fatalf("orphan not adopted: %v %v", accepted, err)
 	}
 	if mp.OrphanCount() != 0 {
-		t.Fatal("pool de órfãs deveria estar vazio")
+		t.Fatal("orphan pool should be empty")
 	}
 }
 
@@ -88,7 +88,7 @@ func TestReorgReturnsWholeChainOfDescendants(t *testing.T) {
 	child := spendOut(a, parent, 0, b.addr, 1000)
 	grandchild := spendOut(b, child, 0, a.addr, 1000)
 
-	// Ramo A: pai num bloco, filha no seguinte, neta no seguinte.
+	// Branch A: parent in one block, child in the next, grandchild in the next.
 	partA := NewChain(TestParams)
 	for _, x := range trunk {
 		mustProcess(t, partA, x)
@@ -101,7 +101,7 @@ func TestReorgReturnsWholeChainOfDescendants(t *testing.T) {
 	a3 := mine(t, partA, a2.Hash(), fork.Height+3, a.addr, ts(fork.Height+3)+1, grandchild)
 	mustProcess(t, partA, a3)
 
-	// Ramo B: mais trabalho, sem nenhuma dessas tx.
+	// Branch B: more work, none of these txs.
 	partB := NewChain(TestParams)
 	for _, x := range trunk {
 		mustProcess(t, partB, x)
@@ -117,14 +117,14 @@ func TestReorgReturnsWholeChainOfDescendants(t *testing.T) {
 		}
 	}
 	if node.Tip().Hash != branchB[4].Hash() {
-		t.Fatal("não reorganizou")
+		t.Fatal("did not reorganize")
 	}
-	for name, tx := range map[string]*Tx{"pai": parent, "filha": child, "neta": grandchild} {
+	for name, tx := range map[string]*Tx{"parent": parent, "child": child, "grandchild": grandchild} {
 		if !mp.Has(tx.ID()) {
-			t.Fatalf("%s não voltou à mempool após a reorg", name)
+			t.Fatalf("%s did not return to the mempool after the reorg", name)
 		}
 	}
-	// E o próximo bloco pode confirmar as três de uma vez.
+	// And the next block can confirm all three at once.
 	var txs []*Tx
 	for _, e := range mp.Entries() {
 		txs = append(txs, e.Tx)
@@ -134,7 +134,7 @@ func TestReorgReturnsWholeChainOfDescendants(t *testing.T) {
 	res := mustProcess(t, node, nb)
 	mp.Update(res)
 	if node.Tip().Hash != nb.Hash() || mp.Len() != 0 {
-		t.Fatalf("cadeia reinserida não foi minerável (mempool=%d)", mp.Len())
+		t.Fatalf("reinserted chain was not mineable (mempool=%d)", mp.Len())
 	}
 }
 
@@ -142,7 +142,7 @@ func TestReorgDropsTxSpendingLosingCoinbase(t *testing.T) {
 	a, b := newKey(t, 1), newKey(t, 2)
 	base := NewChain(TestParams)
 	trunk := buildBranch(t, base, base.GenesisHash(), 1, 1, a.addr, 0)
-	// Ramo A: coinbase de A amadurece e é gasta.
+	// Branch A: A's coinbase matures and is spent.
 	partA := NewChain(TestParams)
 	mustProcess(t, partA, trunk[0])
 	branchA := buildBranch(t, partA, trunk[0].Hash(), 2, int(TestParams.CoinbaseMaturity), a.addr, 1)
@@ -150,7 +150,7 @@ func TestReorgDropsTxSpendingLosingCoinbase(t *testing.T) {
 	tip := partA.Tip()
 	last := mine(t, partA, tip.Hash, tip.Height+1, a.addr, ts(tip.Height+1)+1, spendA)
 	mustProcess(t, partA, last)
-	// Ramo B mais pesado.
+	// Heavier branch B.
 	partB := NewChain(TestParams)
 	mustProcess(t, partB, trunk[0])
 	branchB := buildBranch(t, partB, trunk[0].Hash(), 2, int(TestParams.CoinbaseMaturity)+3, b.addr, 2)
@@ -163,7 +163,7 @@ func TestReorgDropsTxSpendingLosingCoinbase(t *testing.T) {
 		}
 	}
 	if mp.Has(spendA.ID()) || mp.OrphanCount() != 0 {
-		t.Fatal("tx que gastava coinbase do ramo perdedor deveria ser descartada (nem mempool, nem órfã)")
+		t.Fatal("tx spending a coinbase from the losing branch should be dropped (neither mempool nor orphan)")
 	}
 }
 
@@ -174,7 +174,7 @@ func TestTxIndexAndHistoryFollowReorg(t *testing.T) {
 	for h := int64(1); h <= base.Tip().Height; h++ {
 		trunk = append(trunk, base.BlockAtHeight(h))
 	}
-	pay := spendOut(a, b1.Txs[0], 0, b.addr, 1000) // alice -> bob, só no ramo A
+	pay := spendOut(a, b1.Txs[0], 0, b.addr, 1000) // alice -> bob, only on branch A
 	partA := NewChain(TestParams)
 	for _, x := range trunk {
 		mustProcess(t, partA, x)
@@ -192,7 +192,7 @@ func TestTxIndexAndHistoryFollowReorg(t *testing.T) {
 		mustProcess(t, c, x)
 	}
 	if h := c.HistoryFor(b.addr, 100); len(h) != 1 || h[0].Received != pay.Outputs[0].Value || h[0].Counterparty != a.addr {
-		t.Fatalf("histórico de bob antes da reorg: %+v", h)
+		t.Fatalf("bob's history before the reorg: %+v", h)
 	}
 	found := false
 	for _, it := range c.HistoryFor(a.addr, 100) {
@@ -201,19 +201,19 @@ func TestTxIndexAndHistoryFollowReorg(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("alice deveria ver o envio (valor gasto e destinatário) no histórico")
+		t.Fatal("alice should see the payment (amount spent and recipient) in her history")
 	}
 	for _, x := range branchB {
 		mustProcess(t, c, x)
 	}
 	if h := c.HistoryFor(b.addr, 100); len(h) != 0 {
-		t.Fatal("pagamento do ramo perdedor ainda aparece no histórico")
+		t.Fatal("payment from the losing branch still appears in the history")
 	}
 	if _, ok := c.TxOutput(OutPoint{pay.ID(), 0}); ok {
-		t.Fatal("txindex ainda aponta para tx de bloco desconectado")
+		t.Fatal("txindex still points to a tx from a disconnected block")
 	}
 	if _, ok := c.TxOutput(OutPoint{b1.Txs[0].ID(), 0}); !ok {
-		t.Fatal("txindex perdeu tx do tronco")
+		t.Fatal("txindex lost a trunk tx")
 	}
 }
 
@@ -231,23 +231,23 @@ func TestMempoolSnapshotRestore(t *testing.T) {
 	}
 	saved, err := store.Load()
 	if err != nil || len(saved) != 2 || saved[0].Tx.ID() != parent.ID() {
-		t.Fatalf("snapshot deveria ter pai antes da filha: %v %v", len(saved), err)
+		t.Fatalf("snapshot should have the parent before the child: %v %v", len(saved), err)
 	}
 	fresh := NewMempool(c)
 	if restored, _ := fresh.Restore(saved); restored != 2 || !fresh.Has(child.ID()) {
-		t.Fatalf("restore deveria recolocar pai e filha, voltaram %d", restored)
+		t.Fatalf("restore should bring back parent and child, got %d back", restored)
 	}
 
-	// Enquanto o nó estava "desligado", o pai foi minerado.
+	// While the node was "off", the parent was mined.
 	tip := c.Tip()
 	blk := mine(t, c, tip.Hash, tip.Height+1, a.addr, ts(tip.Height+1), parent)
 	mustProcess(t, c, blk)
 	after := NewMempool(c)
 	restored, _ := after.Restore(saved)
 	if restored != 1 || after.Has(parent.ID()) || !after.Has(child.ID()) {
-		t.Fatalf("pai confirmado deveria cair e a filha voltar: restored=%d", restored)
+		t.Fatalf("confirmed parent should be dropped and the child come back: restored=%d", restored)
 	}
 	if e := after.Entries(); e[0].Depth != 0 {
-		t.Fatal("a filha agora gasta uma saída confirmada (profundidade 0)")
+		t.Fatal("the child now spends a confirmed output (depth 0)")
 	}
 }

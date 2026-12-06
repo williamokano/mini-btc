@@ -1,5 +1,5 @@
-// Comando wallet: cria carteiras (pares de chaves Ed25519), consulta saldos e
-// envia moedas. Exemplo:
+// Command wallet: creates wallets (Ed25519 key pairs), checks balances and
+// sends coins. Example:
 //
 //	wallet new alice
 //	wallet list -node http://localhost:8081
@@ -18,18 +18,18 @@ import (
 )
 
 func usage() {
-	fmt.Fprint(os.Stderr, `uso: wallet <comando> [opções]
+	fmt.Fprint(os.Stderr, `usage: wallet <command> [options]
 
-comandos:
-  new <nome> [<nome>...]      cria carteira(s) (par de chaves Ed25519)
-  list                        lista carteiras locais (e saldos, se o nó responder)
-  show <nome> [-private]      mostra endereço/chave pública (e a privada com -private)
-  balance <nome|endereço>     saldo e UTXOs segundo o nó
-  send -from A -to B -amount X [-fee F]   envia moedas
-  label <nome>                registra o nome da carteira no explorador do nó
+commands:
+  new <name> [<name>...]      create wallet(s) (Ed25519 key pair)
+  list                        list local wallets (and balances, if the node responds)
+  show <name> [-private]      show address/public key (and the private key with -private)
+  balance <name|address>      balance and UTXOs according to the node
+  send -from A -to B -amount X [-fee F]   send coins
+  label <name>                register the wallet name in the node's explorer
 
-opções globais (após o comando): -dir <diretório> -node <url>
-variáveis: MINIBTC_WALLETS (diretório), MINIBTC_NODE (url do nó)
+global options (after the command): -dir <directory> -node <url>
+environment: MINIBTC_WALLETS (directory), MINIBTC_NODE (node url)
 `)
 	os.Exit(2)
 }
@@ -47,14 +47,14 @@ func main() {
 	}
 	cmd := os.Args[1]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	dir := fs.String("dir", wallet.DefaultDir(), "diretório das carteiras")
-	nodeURL := fs.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "URL da API do nó")
-	from := fs.String("from", "", "carteira de origem")
-	to := fs.String("to", "", "carteira ou endereço de destino")
-	amount := fs.String("amount", "", "valor em moedas (ex.: 1.5)")
-	fee := fs.String("fee", "0.0001", "taxa para o minerador")
-	private := fs.Bool("private", false, "mostra a chave privada")
-	// permite flags antes ou depois dos argumentos posicionais
+	dir := fs.String("dir", wallet.DefaultDir(), "wallets directory")
+	nodeURL := fs.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "node API URL")
+	from := fs.String("from", "", "source wallet")
+	to := fs.String("to", "", "destination wallet or address")
+	amount := fs.String("amount", "", "amount in coins (e.g. 1.5)")
+	fee := fs.String("fee", "0.0001", "fee for the miner")
+	private := fs.Bool("private", false, "show the private key")
+	// allow flags before or after the positional arguments
 	var pos []string
 	args := os.Args[2:]
 	for len(args) > 0 {
@@ -76,16 +76,16 @@ func main() {
 		for _, name := range pos {
 			w, err := store.Create(name)
 			check(err)
-			fmt.Printf("carteira %-10s endereço %s\n", w.Name, w.Address)
+			fmt.Printf("wallet %-10s address %s\n", w.Name, w.Address)
 			api.Post("/api/label", map[string]string{"address": w.Address, "name": w.Name}, nil)
 		}
-		fmt.Printf("chaves salvas em %s (a seed é a chave privada: não compartilhe)\n", store.Dir)
+		fmt.Printf("keys saved in %s (the seed is the private key: do not share it)\n", store.Dir)
 
 	case "list":
 		ws, err := store.List()
 		check(err)
 		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "NOME\tENDEREÇO\tSALDO\tGASTÁVEL")
+		fmt.Fprintln(tw, "NAME\tADDRESS\tBALANCE\tSPENDABLE")
 		for _, w := range ws {
 			bal, sp := "?", "?"
 			var r addrResp
@@ -102,7 +102,7 @@ func main() {
 		}
 		w, err := store.Load(pos[0])
 		check(err)
-		fmt.Printf("nome:     %s\nendereço: %s\npubkey:   %s\n", w.Name, w.Address, w.PubKey)
+		fmt.Printf("name:     %s\naddress:  %s\npubkey:   %s\n", w.Name, w.Address, w.PubKey)
 		if *private {
 			fmt.Printf("seed:     %s\n", w.Seed)
 		}
@@ -124,13 +124,13 @@ func main() {
 		check(err)
 		var r addrResp
 		check(api.Get("/api/address/"+addr, &r))
-		fmt.Printf("endereço %s\nsaldo    %s (gastável %s)\n", addr, wallet.FormatCoins(r.Balance), wallet.FormatCoins(r.Spendable))
+		fmt.Printf("address  %s\nbalance  %s (spendable %s)\n", addr, wallet.FormatCoins(r.Balance), wallet.FormatCoins(r.Spendable))
 		for _, u := range r.Utxos {
 			note := ""
 			if u.Coinbase && !u.Mature {
-				note = " (coinbase imatura)"
+				note = " (immature coinbase)"
 			}
-			fmt.Printf("  utxo %s  %s  altura %d%s\n", u.OutPoint, wallet.FormatCoins(u.Value), u.Height, note)
+			fmt.Printf("  utxo %s  %s  height %d%s\n", u.OutPoint, wallet.FormatCoins(u.Value), u.Height, note)
 		}
 
 	case "send":
@@ -151,7 +151,7 @@ func main() {
 		check(err)
 		var res struct{ Txid core.Hash }
 		check(api.Post("/api/tx", tx, &res))
-		fmt.Printf("tx %s enviada: %s de %s para %s (taxa %s)\n", res.Txid, wallet.FormatCoins(amt), w.Name, *to, wallet.FormatCoins(f))
+		fmt.Printf("tx %s sent: %s from %s to %s (fee %s)\n", res.Txid, wallet.FormatCoins(amt), w.Name, *to, wallet.FormatCoins(f))
 
 	default:
 		usage()
@@ -166,7 +166,7 @@ type addrResp struct {
 
 func check(err error) {
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "erro:", err)
+		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
 }

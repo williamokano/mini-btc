@@ -5,12 +5,12 @@ import (
 	"math/big"
 )
 
-// O alvo (target) é um número de 256 bits. Um bloco é válido se
-// hash(cabeçalho) <= target. Quanto menor o target, mais difícil.
-// No cabeçalho ele vai comprimido em 32 bits ("bits", formato compacto do
-// Bitcoin): 1 byte de expoente + 3 bytes de mantissa.
+// The target is a 256-bit number. A block is valid if
+// hash(header) <= target. The smaller the target, the harder it is.
+// In the header it is compressed into 32 bits ("bits", Bitcoin's compact
+// format): 1 exponent byte + 3 mantissa bytes.
 
-// CompactToBig converte o formato compacto para inteiro.
+// CompactToBig converts the compact format to an integer.
 func CompactToBig(compact uint32) *big.Int {
 	mantissa := compact & 0x007fffff
 	negative := compact&0x00800000 != 0
@@ -30,7 +30,7 @@ func CompactToBig(compact uint32) *big.Int {
 	return bn
 }
 
-// BigToCompact faz o caminho inverso (com perda de precisão, como no Bitcoin).
+// BigToCompact does the reverse (lossy, as in Bitcoin).
 func BigToCompact(n *big.Int) uint32 {
 	if n.Sign() == 0 {
 		return 0
@@ -44,7 +44,7 @@ func BigToCompact(n *big.Int) uint32 {
 		tn := new(big.Int).Rsh(n, 8*(exponent-3))
 		mantissa = uint32(tn.Bits()[0])
 	}
-	// Se o bit de sinal estiver ligado, desloca para não virar negativo.
+	// If the sign bit is set, shift so the value does not become negative.
 	if mantissa&0x00800000 != 0 {
 		mantissa >>= 8
 		exponent++
@@ -56,26 +56,26 @@ func BigToCompact(n *big.Int) uint32 {
 	return compact
 }
 
-// HashToBig interpreta o hash como inteiro big-endian.
+// HashToBig interprets the hash as a big-endian integer.
 func HashToBig(h Hash) *big.Int { return new(big.Int).SetBytes(h[:]) }
 
-// TargetBytes devolve o target como 32 bytes big-endian (comparação rápida no minerador).
+// TargetBytes returns the target as 32 big-endian bytes (fast comparison in the miner).
 func TargetBytes(bits uint32) [32]byte {
 	var out [32]byte
 	CompactToBig(bits).FillBytes(out[:])
 	return out
 }
 
-// MeetsTarget compara bytes diretamente: muito mais rápido que big.Int.
+// MeetsTarget compares bytes directly: much faster than big.Int.
 func MeetsTarget(h Hash, target *[32]byte) bool {
 	return bytes.Compare(h[:], target[:]) <= 0
 }
 
 var oneLsh256 = new(big.Int).Lsh(big.NewInt(1), 256)
 
-// CalcWork = número esperado de hashes para achar um bloco com esse target:
-// 2^256 / (target+1). A cadeia "mais longa" do paper é, na prática, a cadeia
-// com maior SOMA de trabalho — não a com mais blocos.
+// CalcWork = expected number of hashes to find a block with this target:
+// 2^256 / (target+1). The paper's "longest" chain is, in practice, the chain
+// with the greatest SUM of work — not the one with the most blocks.
 func CalcWork(bits uint32) *big.Int {
 	target := CompactToBig(bits)
 	if target.Sign() <= 0 {
@@ -85,7 +85,7 @@ func CalcWork(bits uint32) *big.Int {
 	return new(big.Int).Div(oneLsh256, denom)
 }
 
-// Difficulty = powLimit / target (1.0 = dificuldade mínima da rede).
+// Difficulty = powLimit / target (1.0 = the network's minimum difficulty).
 func Difficulty(bits uint32, p *Params) float64 {
 	t := new(big.Float).SetInt(CompactToBig(bits))
 	l := new(big.Float).SetInt(p.PowLimit)

@@ -9,20 +9,20 @@ import (
 	"time"
 )
 
-// ptrLookup faz uma consulta DNS PTR direta a um servidor (sem passar pelo
-// /etc/hosts, que no container aponta o próprio IP para o ID do container).
+// ptrLookup sends a DNS PTR query directly to a server (bypassing
+// /etc/hosts, which inside a container maps its own IP to the container ID).
 func ptrLookup(server, ip string) (string, error) {
 	parts := strings.Split(ip, ".")
 	if len(parts) != 4 {
-		return "", errors.New("só IPv4")
+		return "", errors.New("IPv4 only")
 	}
 	name := fmt.Sprintf("%s.%s.%s.%s.in-addr.arpa", parts[3], parts[2], parts[1], parts[0])
-	q := []byte{0x13, 0x37, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0} // id, RD, 1 pergunta
+	q := []byte{0x13, 0x37, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0} // id, RD, 1 question
 	for _, l := range strings.Split(name, ".") {
 		q = append(q, byte(len(l)))
 		q = append(q, l...)
 	}
-	q = append(q, 0, 0, 12, 0, 1) // tipo PTR, classe IN
+	q = append(q, 0, 0, 12, 0, 1) // type PTR, class IN
 
 	conn, err := net.DialTimeout("udp", server, time.Second)
 	if err != nil {
@@ -40,27 +40,27 @@ func ptrLookup(server, ip string) (string, error) {
 	}
 	msg := buf[:n]
 	if n < 12 || binary.BigEndian.Uint16(msg[6:]) == 0 {
-		return "", errors.New("sem resposta")
+		return "", errors.New("no answer")
 	}
-	off := len(q) // a resposta repete a pergunta
+	off := len(q) // the response echoes the question
 	if _, off, err = readName(msg, off); err != nil {
 		return "", err
 	}
 	if off+10 > len(msg) {
-		return "", errors.New("resposta curta")
+		return "", errors.New("short response")
 	}
-	off += 10 // tipo, classe, ttl, tamanho
+	off += 10 // type, class, ttl, length
 	host, _, err := readName(msg, off)
 	return host, err
 }
 
-// readName decodifica um nome DNS (com ponteiros de compressão).
+// readName decodes a DNS name (with compression pointers).
 func readName(msg []byte, off int) (string, int, error) {
 	var labels []string
 	end := -1
 	for hops := 0; hops < 20; hops++ {
 		if off >= len(msg) {
-			return "", 0, errors.New("nome truncado")
+			return "", 0, errors.New("truncated name")
 		}
 		l := int(msg[off])
 		switch {
@@ -69,9 +69,9 @@ func readName(msg []byte, off int) (string, int, error) {
 				end = off + 1
 			}
 			return strings.Join(labels, "."), end, nil
-		case l&0xC0 == 0xC0: // ponteiro
+		case l&0xC0 == 0xC0: // pointer
 			if off+1 >= len(msg) {
-				return "", 0, errors.New("ponteiro truncado")
+				return "", 0, errors.New("truncated pointer")
 			}
 			if end < 0 {
 				end = off + 2
@@ -79,11 +79,11 @@ func readName(msg []byte, off int) (string, int, error) {
 			off = int(binary.BigEndian.Uint16(msg[off:]) & 0x3FFF)
 		default:
 			if off+1+l > len(msg) {
-				return "", 0, errors.New("rótulo truncado")
+				return "", 0, errors.New("truncated label")
 			}
 			labels = append(labels, string(msg[off+1:off+1+l]))
 			off += 1 + l
 		}
 	}
-	return "", 0, errors.New("ponteiros demais")
+	return "", 0, errors.New("too many pointers")
 }

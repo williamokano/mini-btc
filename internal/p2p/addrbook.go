@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// AddrBook é o "caderninho de endereços" do nó (peers.dat no Bitcoin Core).
-// Endereços chegam de 3 fontes: DNS seeds, mensagens addr de outros peers e
-// configuração manual (addnode). O nó tenta conectar com backoff exponencial.
+// AddrBook is the node's "address book" (peers.dat in Bitcoin Core).
+// Addresses come from 3 sources: DNS seeds, addr messages from other peers and
+// manual configuration (addnode). The node tries to connect with exponential backoff.
 type AddrBook struct {
 	mu sync.Mutex
 	m  map[string]*AddrInfo
@@ -31,7 +31,7 @@ const maxBookSize = 2000
 
 func NewAddrBook() *AddrBook { return &AddrBook{m: map[string]*AddrInfo{}} }
 
-// Add devolve true se o endereço é novo.
+// Add returns true if the address is new.
 func (b *AddrBook) Add(addr, source string, static bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -49,7 +49,7 @@ func (b *AddrBook) Add(addr, source string, static bool) bool {
 }
 
 func (b *AddrBook) evictLocked() {
-	for k, a := range b.m { // remove um endereço que nunca funcionou
+	for k, a := range b.m { // remove an address that never worked
 		if a.LastSuccess.IsZero() && !a.Static {
 			delete(b.m, k)
 			return
@@ -92,13 +92,13 @@ func (b *AddrBook) SetNodeID(addr string, id uint64) {
 	}
 }
 
-// backoff: 2s, 4s, 8s... até 60s. Endereços estáticos nunca são esquecidos.
+// backoff: 2s, 4s, 8s... up to 60s. Static addresses are never forgotten.
 func backoff(attempts int) time.Duration {
 	d := 2 * time.Second << min(attempts, 5)
 	return min(d, 60*time.Second)
 }
 
-// Candidates devolve endereços elegíveis para discagem, embaralhados.
+// Candidates returns addresses eligible for dialing, shuffled.
 func (b *AddrBook) Candidates(skip func(*AddrInfo) bool) []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -114,12 +114,12 @@ func (b *AddrBook) Candidates(skip func(*AddrInfo) bool) []string {
 		out = append(out, a.Addr)
 	}
 	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
-	// estáticos primeiro
+	// static ones first
 	sort.SliceStable(out, func(i, j int) bool { return b.m[out[i]].Static && !b.m[out[j]].Static })
 	return out
 }
 
-// Sample devolve até n endereços para responder getaddr.
+// Sample returns up to n addresses to answer getaddr.
 func (b *AddrBook) Sample(n int) []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

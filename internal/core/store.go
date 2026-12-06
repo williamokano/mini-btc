@@ -8,9 +8,9 @@ import (
 	"sync"
 )
 
-// Store: arquivo append-only com um bloco JSON por linha. Os blocos são
-// gravados na ordem em que entram na árvore, então o pai sempre vem antes do
-// filho e a cadeia pode ser reconstruída relendo o arquivo.
+// Store: append-only file with one JSON block per line. Blocks are written in
+// the order they enter the tree, so a parent always comes before its child and
+// the chain can be rebuilt by re-reading the file.
 type Store struct {
 	mu sync.Mutex
 	f  *os.File
@@ -29,7 +29,7 @@ func OpenStore(dir string) (*Store, []*Block, error) {
 		for sc.Scan() {
 			var b Block
 			if err := json.Unmarshal(sc.Bytes(), &b); err != nil {
-				break // linha truncada (crash no meio da escrita): ignora o resto
+				break // truncated line (crash mid-write): ignore the rest
 			}
 			blocks = append(blocks, &b)
 		}

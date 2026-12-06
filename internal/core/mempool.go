@@ -8,28 +8,28 @@ import (
 	"time"
 )
 
-// Mempool: transações válidas aguardando um minerador.
+// Mempool: valid transactions waiting for a miner.
 //
-// Como no Bitcoin Core, uma tx pode gastar saídas de OUTRA tx que ainda está
-// na mempool (cadeia de tx não confirmadas). Isso é essencial numa reorg:
-// quando um ramo é desfeito, uma tx e todas as suas descendentes voltam
-// juntas para a mempool.
+// As in Bitcoin Core, a tx may spend outputs of ANOTHER tx that is still in
+// the mempool (a chain of unconfirmed txs). This is essential in a reorg:
+// when a branch is undone, a tx and all of its descendants return to the
+// mempool together.
 //
-// Tx que chegam antes do pai (comum na propagação P2P) ficam num pool de
-// órfãs até o pai aparecer. Não há RBF (substituição por taxa).
+// Txs that arrive before their parent (common in P2P propagation) wait in an
+// orphan pool until the parent shows up. There is no RBF (replace-by-fee).
 type Mempool struct {
 	mu      sync.Mutex
 	chain   *Chain
 	txs     map[Hash]*MempoolEntry
-	spends  map[OutPoint]Hash // quem na mempool gasta cada saída
+	spends  map[OutPoint]Hash // which mempool tx spends each output
 	orphans map[Hash]*orphanTx
 	max     int
 
-	journal MempoolJournal // opcional: WAL (registra cada mudança na hora)
-	quiet   bool           // suprime o journal durante reconstruções
+	journal MempoolJournal // optional: WAL (records each change as it happens)
+	quiet   bool           // suppresses the journal during rebuilds
 }
 
-// SetJournal liga um write-ahead log (ver mempool_wal.go).
+// SetJournal attaches a write-ahead log (see mempool_wal.go).
 func (m *Mempool) SetJournal(j MempoolJournal) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -42,7 +42,7 @@ type MempoolEntry struct {
 	Fee   int64     `json:"fee"`
 	Size  int       `json:"size"`
 	Added time.Time `json:"added"`
-	Depth int       `json:"depth"` // 0 = só gasta saídas confirmadas; n = n ancestrais na mempool
+	Depth int       `json:"depth"` // 0 = spends only confirmed outputs; n = n ancestors in the mempool
 }
 
 type orphanTx struct {
@@ -51,24 +51,24 @@ type orphanTx struct {
 }
 
 const (
-	maxMempoolDepth = 50   // limite de gerações não confirmadas (o Core usa 25 ancestrais)
-	maxOrphanTxs    = 2000 // limite do pool de órfãs
+	maxMempoolDepth = 50   // max unconfirmed generations (Core uses 25 ancestors)
+	maxOrphanTxs    = 2000 // orphan pool limit
 	orphanTTL       = 20 * time.Minute
 )
 
 var (
-	ErrKnownTx = errors.New("transação já conhecida")
-	// ErrOrphanTx: alguma entrada não existe nem na cadeia nem na mempool.
-	// A tx fica guardada esperando o pai (o nó pode pedi-lo aos peers).
-	ErrOrphanTx = errors.New("tx órfã: entrada desconhecida, aguardando a tx pai")
+	ErrKnownTx = errors.New("transaction already known")
+	// ErrOrphanTx: some input exists neither in the chain nor in the mempool.
+	// The tx is kept waiting for its parent (the node may request it from peers).
+	ErrOrphanTx = errors.New("orphan tx: unknown input, waiting for the parent tx")
 )
 
 func NewMempool(c *Chain) *Mempool {
 	return &Mempool{chain: c, txs: map[Hash]*MempoolEntry{}, spends: map[OutPoint]Hash{}, orphans: map[Hash]*orphanTx{}, max: 20000}
 }
 
-// Add tenta aceitar a tx. Devolve os IDs aceitos: a própria tx seguida das
-// órfãs que ela "destravou". Se a tx for órfã, devolve ErrOrphanTx.
+// Add tries to accept the tx. Returns the accepted IDs: the tx itself followed by
+// the orphans it "unlocked". If the tx is an orphan, returns ErrOrphanTx.
 func (m *Mempool) Add(tx *Tx) ([]Hash, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -90,14 +90,14 @@ func (m *Mempool) addLocked(tx *Tx, added time.Time) (Hash, error) {
 		return id, ErrKnownTx
 	}
 	if len(m.txs) >= m.max {
-		return id, errors.New("mempool cheia")
+		return id, errors.New("mempool full")
 	}
 	for _, in := range tx.Inputs {
 		if other, ok := m.spends[in.Prev]; ok {
-			return id, fmt.Errorf("conflito: %s já é gasta pela tx %s na mempool", in.Prev, other.Short())
+			return id, fmt.Errorf("conflict: %s is already spent by tx %s in the mempool", in.Prev, other.Short())
 		}
 	}
-	// "View" = UTXO da cadeia + saídas das tx da mempool.
+	// "View" = chain UTXOs + outputs of mempool txs.
 	nextHeight := m.chain.Tip().Height + 1
 	depth := 0
 	lookup := func(op OutPoint) (UtxoEntry, bool) {
@@ -118,7 +118,7 @@ func (m *Mempool) addLocked(tx *Tx, added time.Time) (Hash, error) {
 		return id, err
 	}
 	if depth > maxMempoolDepth {
-		return id, fmt.Errorf("cadeia de tx não confirmadas longa demais (%d)", depth)
+		return id, fmt.Errorf("chain of unconfirmed txs too long (%d)", depth)
 	}
 	m.txs[id] = &MempoolEntry{Tx: tx, ID: id, Fee: fee, Size: tx.Size(), Added: added, Depth: depth}
 	for _, in := range tx.Inputs {
@@ -134,12 +134,12 @@ func (m *Mempool) stashOrphan(id Hash, tx *Tx, added time.Time) {
 	if _, ok := m.orphans[id]; ok {
 		return
 	}
-	for k, o := range m.orphans { // órfãs expiram (o pai provavelmente nunca virá)
+	for k, o := range m.orphans { // orphans expire (the parent will probably never arrive)
 		if added.Sub(o.added) > orphanTTL {
 			delete(m.orphans, k)
 		}
 	}
-	if len(m.orphans) >= maxOrphanTxs { // despeja a mais antiga
+	if len(m.orphans) >= maxOrphanTxs { // evict the oldest
 		var oldest Hash
 		var ot time.Time
 		for k, o := range m.orphans {
@@ -152,7 +152,7 @@ func (m *Mempool) stashOrphan(id Hash, tx *Tx, added time.Time) {
 	m.orphans[id] = &orphanTx{tx, added}
 }
 
-// adoptOrphans tenta aceitar as órfãs que gastam saídas de parent, em cascata.
+// adoptOrphans tries to accept the orphans that spend outputs of parent, cascading.
 func (m *Mempool) adoptOrphans(parent Hash, now time.Time) []Hash {
 	var adopted []Hash
 	queue := []Hash{parent}
@@ -165,7 +165,7 @@ func (m *Mempool) adoptOrphans(parent Hash, now time.Time) []Hash {
 			}
 			delete(m.orphans, oid)
 			id, err := m.addLocked(o.tx, o.added)
-			if errors.Is(err, ErrOrphanTx) { // ainda falta outro pai
+			if errors.Is(err, ErrOrphanTx) { // still missing another parent
 				m.orphans[oid] = o
 				continue
 			}
@@ -187,7 +187,7 @@ func spendsFrom(tx *Tx, parent Hash) bool {
 	return false
 }
 
-// MissingParents devolve os txids dos pais que faltam para uma tx órfã.
+// MissingParents returns the txids of the missing parents of an orphan tx.
 func (m *Mempool) MissingParents(tx *Tx) []Hash {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -207,13 +207,13 @@ func (m *Mempool) MissingParents(tx *Tx) []Hash {
 	return out
 }
 
-// Update é chamado quando a ponta muda. Reconstrói a mempool:
-//   - tx de blocos DESCONECTADOS numa reorg voltam (com suas descendentes);
-//   - tx confirmadas no novo ramo, ou que conflitam com ele, caem;
-//   - órfãs cujo pai acabou de aparecer são adotadas.
+// Update is called when the tip changes. It rebuilds the mempool:
+//   - txs from blocks DISCONNECTED in a reorg come back (with their descendants);
+//   - txs confirmed on the new branch, or conflicting with it, are dropped;
+//   - orphans whose parent just showed up are adopted.
 //
-// A reinserção é feita em várias passadas para respeitar a ordem
-// pai -> filha mesmo que os candidatos venham fora de ordem.
+// Reinsertion is done in several passes to respect parent -> child order
+// even if the candidates arrive out of order.
 func (m *Mempool) Update(res *ProcessResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -224,7 +224,7 @@ func (m *Mempool) Update(res *ProcessResult) {
 	}
 	var cands []cand
 	now := time.Now()
-	// res.Disconnected vem da ponta para trás: invertemos para pais antes de filhas.
+	// res.Disconnected goes from the tip backwards: reverse it so parents come before children.
 	for i := len(res.Disconnected) - 1; i >= 0; i-- {
 		for _, tx := range res.Disconnected[i].Txs[1:] {
 			cands = append(cands, cand{tx, now, false})
@@ -250,8 +250,8 @@ func (m *Mempool) Update(res *ProcessResult) {
 	m.txs = map[Hash]*MempoolEntry{}
 	m.spends = map[OutPoint]Hash{}
 	m.orphans = map[Hash]*orphanTx{}
-	// Reconstrução silenciosa: no fim, o journal recebe só a DIFERENÇA (o que
-	// saiu e o que entrou), senão o WAL cresceria com a mempool inteira a cada bloco.
+	// Silent rebuild: at the end, the journal receives only the DIFFERENCE (what
+	// left and what entered); otherwise the WAL would grow by the whole mempool on every block.
 	m.quiet = true
 	defer func() {
 		m.quiet = false
@@ -280,15 +280,15 @@ func (m *Mempool) Update(res *ProcessResult) {
 			case err == nil:
 				progress = true
 			case errors.Is(err, ErrOrphanTx):
-				next = append(next, c) // talvez o pai entre numa passada seguinte
-			} // demais erros (já confirmada, conflito...) = descartada
+				next = append(next, c) // the parent may get in on a later pass
+			} // other errors (already confirmed, conflict...) = dropped
 		}
 		pending = next
 	}
-	// Sobrou sem entradas: se já era órfã, segue esperando o pai. Se veio de
-	// um bloco desfeito ou da mempool antiga, as entradas foram gastas ou não
-	// existem no novo ramo (ex.: já confirmada, ou gastava coinbase do ramo
-	// perdedor): é descartada.
+	// Left over without inputs: if it was already an orphan, it keeps waiting for
+	// its parent. If it came from an undone block or the old mempool, its inputs
+	// were spent or do not exist on the new branch (e.g. already confirmed, or it
+	// spent a coinbase from the losing branch): it is dropped.
 	for _, c := range pending {
 		if c.wasOrphn {
 			m.stashOrphan(c.tx.ID(), c.tx, c.added)
@@ -307,10 +307,11 @@ func (m *Mempool) Get(id Hash) *Tx {
 
 func (m *Mempool) Has(id Hash) bool { return m.Get(id) != nil }
 
-// Entries devolve a mempool na ordem em que um minerador deve incluí-la:
-// prioriza taxa por byte, mas SEMPRE coloca os pais antes das filhas (um
-// bloco em que a filha vem antes do pai é inválido). Puxar o pai para frente
-// por causa de uma filha bem paga é a ideia do CPFP (child pays for parent).
+// Entries returns the mempool in the order a miner should include it:
+// prioritizes fee per byte, but ALWAYS places parents before children (a
+// block in which the child comes before the parent is invalid). Pulling the
+// parent forward because of a well-paying child is the idea behind CPFP
+// (child pays for parent).
 func (m *Mempool) Entries() []*MempoolEntry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -323,7 +324,7 @@ func (m *Mempool) Entries() []*MempoolEntry {
 		if l, r := a.Fee*int64(b.Size), b.Fee*int64(a.Size); l != r {
 			return l > r
 		}
-		return a.ID.String() < b.ID.String() // desempate determinístico
+		return a.ID.String() < b.ID.String() // deterministic tie-break
 	})
 	out := make([]*MempoolEntry, 0, len(byRate))
 	emitted := make(map[Hash]bool, len(byRate))
@@ -358,7 +359,7 @@ func (m *Mempool) OrphanCount() int {
 	return len(m.orphans)
 }
 
-// PendingItem: efeito de uma tx não confirmada sobre um endereço.
+// PendingItem: the effect of an unconfirmed tx on an address.
 type PendingItem struct {
 	TxID         Hash      `json:"txid"`
 	Received     int64     `json:"received"`
@@ -369,7 +370,7 @@ type PendingItem struct {
 	Counterparty string    `json:"counterparty"`
 }
 
-// PendingFor lista as tx da mempool que pagam ou gastam o endereço.
+// PendingFor lists the mempool txs that pay or spend the address.
 func (m *Mempool) PendingFor(addr string) []PendingItem {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -411,7 +412,7 @@ func (m *Mempool) PendingFor(addr string) []PendingItem {
 	return out
 }
 
-// SpentInMempool diz se uma saída já está sendo gasta por uma tx pendente.
+// SpentInMempool reports whether an output is already being spent by a pending tx.
 func (m *Mempool) SpentInMempool(op OutPoint) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -419,18 +420,18 @@ func (m *Mempool) SpentInMempool(op OutPoint) bool {
 	return ok
 }
 
-// ---------- persistência (opcional) ----------
+// ---------- persistence (optional) ----------
 
-// SavedTx é uma tx da mempool como gravada em disco.
+// SavedTx is a mempool tx as written to disk.
 type SavedTx struct {
 	Tx     *Tx       `json:"tx"`
 	Added  time.Time `json:"added"`
 	Orphan bool      `json:"orphan,omitempty"`
 }
 
-// Snapshot devolve a mempool em ordem pai -> filha (+ órfãs), pronta para gravar.
+// Snapshot returns the mempool in parent -> child order (+ orphans), ready to write.
 func (m *Mempool) Snapshot() []SavedTx {
-	entries := m.Entries() // já topológica
+	entries := m.Entries() // already topological
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]SavedTx, 0, len(entries)+len(m.orphans))
@@ -443,16 +444,16 @@ func (m *Mempool) Snapshot() []SavedTx {
 	return out
 }
 
-// Restore recoloca tx salvas, REVALIDANDO cada uma contra a cadeia atual: o
-// que foi confirmado ou ficou inválido enquanto o nó estava desligado cai.
-// Devolve quantas voltaram à mempool e quantas viraram órfãs.
+// Restore puts saved txs back, REVALIDATING each one against the current chain:
+// whatever got confirmed or became invalid while the node was off is dropped.
+// Returns how many returned to the mempool and how many became orphans.
 func (m *Mempool) Restore(saved []SavedTx) (restored, orphans int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.quiet = true // o estado restaurado vira um checkpoint logo em seguida
+	m.quiet = true // the restored state becomes a checkpoint right afterwards
 	defer func() { m.quiet = false }()
 	pending := saved
-	for progress := true; progress && len(pending) > 0; { // várias passadas: pai antes de filha
+	for progress := true; progress && len(pending) > 0; { // several passes: parent before child
 		progress = false
 		var next []SavedTx
 		for _, s := range pending {
@@ -468,7 +469,7 @@ func (m *Mempool) Restore(saved []SavedTx) (restored, orphans int) {
 		pending = next
 	}
 	for _, s := range pending {
-		if s.Orphan { // só quem já era órfã continua esperando o pai
+		if s.Orphan { // only txs that were already orphans keep waiting for their parent
 			m.stashOrphan(s.Tx.ID(), s.Tx, s.Added)
 			orphans++
 		}

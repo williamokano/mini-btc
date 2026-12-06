@@ -6,12 +6,12 @@ import (
 	"fmt"
 )
 
-// Hash é um digest SHA-256 duplo (como no Bitcoin). Tratamos os 32 bytes como
-// um inteiro big-endian quando comparamos com o alvo de dificuldade.
+// Hash is a double SHA-256 digest (as in Bitcoin). We treat the 32 bytes as a
+// big-endian integer when comparing against the difficulty target.
 type Hash [32]byte
 
-// DoubleSHA256 = SHA256(SHA256(b)). O Bitcoin usa hash duplo para mitigar
-// ataques de extensão de comprimento do SHA-256.
+// DoubleSHA256 = SHA256(SHA256(b)). Bitcoin uses a double hash to mitigate
+// SHA-256 length-extension attacks.
 func DoubleSHA256(b []byte) Hash {
 	first := sha256.Sum256(b)
 	return sha256.Sum256(first[:])
@@ -20,7 +20,7 @@ func DoubleSHA256(b []byte) Hash {
 func (h Hash) String() string { return hex.EncodeToString(h[:]) }
 func (h Hash) IsZero() bool   { return h == Hash{} }
 
-// Short devolve os primeiros 12 caracteres para logs.
+// Short returns the first 12 characters, for logs.
 func (h Hash) Short() string { return h.String()[:12] }
 
 func (h Hash) MarshalText() ([]byte, error) { return []byte(h.String()), nil }
@@ -38,16 +38,16 @@ func HashFromHex(s string) (Hash, error) {
 	var h Hash
 	b, err := hex.DecodeString(s)
 	if err != nil {
-		return h, fmt.Errorf("hash inválido: %w", err)
+		return h, fmt.Errorf("invalid hash: %w", err)
 	}
 	if len(b) != len(h) {
-		return h, fmt.Errorf("hash inválido: %d bytes, esperado 32", len(b))
+		return h, fmt.Errorf("invalid hash: %d bytes, expected 32", len(b))
 	}
 	copy(h[:], b)
 	return h, nil
 }
 
-// Bytes é um []byte serializado como hex em JSON (mais legível que base64).
+// Bytes is a []byte serialized as hex in JSON (more readable than base64).
 type Bytes []byte
 
 func (b Bytes) MarshalText() ([]byte, error) { return []byte(hex.EncodeToString(b)), nil }

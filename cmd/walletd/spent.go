@@ -8,24 +8,24 @@ import (
 	"time"
 )
 
-// Memória de gastos (proteção do PAGADOR HONESTO contra gasto duplo acidental).
+// Spent-coin memory (protects the HONEST PAYER against an accidental double spend).
 //
-// A carteira grava, em disco, cada moeda (outpoint) que ELA gastou, e se recusa
-// a gastá-la de novo mesmo que o nó diga que está livre (ex.: o nó está numa
-// partição que nunca viu o envio anterior). A reserva só sai quando a moeda
-// deixa de existir no UTXO set (foi gasta de fato) ou quando o usuário a
-// abandona explicitamente (como o "abandontransaction" do Bitcoin Core) ou
-// depois de reservationTTL.
+// The wallet records on disk every coin (outpoint) that IT spent, and refuses to
+// spend it again even if the node says it is free (e.g. the node is in a
+// partition that never saw the previous send). A reservation is only released
+// when the user explicitly abandons it (like Bitcoin Core's
+// "abandontransaction") or after reservationTTL.
 //
-// A reserva NUNCA é liberada só porque a moeda sumiu do UTXO set na visão de um
-// nó: "gasta de fato" só vale naquela partição. Liberar por isso foi um bug real
-// (uma carteira do lado A apagou a reserva e outra, do lado C, gastou de novo).
-// Reserva de moeda que não aparece na visão atual é inofensiva; ela só importa
-// na hora de gastar: moeda visível como livre + reservada = recusar.
+// A reservation is NEVER released just because the coin vanished from the UTXO
+// set in one node's view: "actually spent" only holds in that partition.
+// Releasing on that basis was a real bug (a wallet on side A cleared the
+// reservation and another one, on side C, spent the coin again). A reservation
+// for a coin that does not appear in the current view is harmless; it only
+// matters at spend time: coin visible as free + reserved = refuse.
 //
-// Limite: isso não protege QUEM RECEBE contra um pagador malicioso, que pode
-// usar outra carteira. Essa proteção é do recebedor (confirmações, detecção de
-// partição, múltiplas fontes).
+// Limitation: this does not protect the RECIPIENT against a malicious payer, who
+// can use another wallet. That protection belongs to the recipient
+// (confirmations, partition detection, multiple sources).
 type reservation struct {
 	Account string `json:"account"`
 	TxID    string `json:"txid"`
@@ -38,11 +38,11 @@ type spentMemory struct {
 }
 
 func newSpentMemory(dir string) *spentMemory {
-	return &spentMemory{path: filepath.Join(dir, ".gastos.json")}
+	return &spentMemory{path: filepath.Join(dir, ".spent.json")}
 }
 
-// load relê do disco a cada uso: várias carteiras (processos) no mesmo
-// diretório enxergam as reservas umas das outras.
+// load rereads from disk on every use: several wallets (processes) in the same
+// directory see each other's reservations.
 func (m *spentMemory) load() map[string]reservation {
 	out := map[string]reservation{}
 	if data, err := os.ReadFile(m.path); err == nil {
@@ -83,7 +83,7 @@ func (m *spentMemory) All() map[string]reservation {
 	return m.load()
 }
 
-// Abandon libera as moedas reservadas por uma tx (o usuário assume o risco).
+// Abandon releases the coins reserved by a tx (the user takes on the risk).
 func (m *spentMemory) Abandon(txid string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

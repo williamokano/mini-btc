@@ -1,31 +1,31 @@
-# Experimento: 3 ilhas isoladas (split-brain triplo) que depois se juntam.
+# Experiment: 3 isolated islands (triple split-brain) that later join.
 #
-#   ilha A (net_a): 4 nós "a-1".."a-4" + miner-a (1 thread)  -> paga alice, carol
-#   ilha B (net_b): 4 nós "b-1".."b-4" + miner-b (2 threads) -> paga bob, dave
-#   ilha C (net_c): 4 nós "c-1".."c-4" + miner-c (1 thread)  -> paga erin, frank
-#   (mais nós: docker compose up -d --scale a=9 --scale b=8 --scale c=8)
-#   late  (net_a):  1 nó que sobe depois, do gênesis           (perfil "late")
+#   island A (net_a): 4 nodes "a-1".."a-4" + miner-a (1 thread)  -> pays alice, carol
+#   island B (net_b): 4 nodes "b-1".."b-4" + miner-b (2 threads) -> pays bob, dave
+#   island C (net_c): 4 nodes "c-1".."c-4" + miner-c (1 thread)  -> pays erin, frank
+#   (more nodes: docker compose up -d --scale a=9 --scale b=8 --scale c=8)
+#   late    (net_a):  1 node that starts later, from genesis      (profile "late")
 #
-# Cada ilha tem seu DNS seed: o alias de rede "seed" resolve para todos os nós
-# daquela rede (como os DNS seeds reais do Bitcoin).
+# Each island has its own DNS seed: the "seed" network alias resolves to every
+# node on that network (like Bitcoin's real DNS seeds).
 #
-#   docker compose up -d --build           # sobe as 3 ilhas
-#   ./scripts/experiment.sh                # roteiro completo: A+B, depois C, depois o retardatário
-#   ./scripts/merge.sh a b                 # liga a ilha A à rede da B (um nó ponte)
-#   ./scripts/status.sh                    # estado de todos os nós
-#   docker compose --profile late up -d    # o nó retardatário
-#   docker compose --profile late down -v  # apaga tudo
+#   docker compose up -d --build           # brings up the 3 islands
+#   ./scripts/experiment.sh                # full script: A+B, then C, then the latecomer
+#   ./scripts/merge.sh a b                 # links island A to B's network (bridge nodes)
+#   ./scripts/status.sh                    # state of every node
+#   docker compose --profile late up -d    # the latecomer node
+#   docker compose --profile late down -v  # wipes everything
 #
-# Topologia ao vivo:  http://localhost:18080
-# Explorador:         http://localhost:18080/explorer/
-# Carteira (GUI):     http://localhost:18090
+# Live topology:  http://localhost:18080
+# Explorer:       http://localhost:18080/explorer/
+# Wallet (GUI):   http://localhost:18090
 name: minibtc
 
-# Mempool dos nós: "memory" (padrão do laboratório) ou "disk" (write-ahead log
-# em /data/chain/mempool.wal + checkpoints; recarrega revalidando).
+# Node mempool: "memory" (lab default) or "disk" (write-ahead log at
+# /data/chain/mempool.wal + checkpoints; reloads with revalidation).
 #   MEMPOOL=disk docker compose up -d
-# Obs.: os nós replicados guardam /data/chain no próprio container: os dados
-# sobrevivem a stop/start/restart, mas não a recriar o container.
+# Note: replicated nodes keep /data/chain inside their own container: the data
+# survives stop/start/restart, but not recreating the container.
 x-node: &node
   build: .
   image: minibtc:latest
@@ -33,8 +33,8 @@ x-node: &node
   environment: ["MINIBTC_MEMPOOL=${MEMPOOL:-memory}"]
   command: ["-listen", ":8333", "-http", ":8080", "-dnsseed", "seed", "-datadir", "/data/chain", "-beacon", "http://beacon:8080"]
 
-# Política dos mineradores: no máximo MAX_TXS tx por bloco (padrão 50; o
-# consenso aceita até 1000). Espaço escasso => leilão por taxa (fila).
+# Miner policy: at most MAX_TXS txs per block (default 50; consensus accepts
+# up to 1000). Scarce space => fee auction (queue).
 x-miner: &miner
   image: minibtc:latest
   restart: unless-stopped
@@ -72,15 +72,15 @@ services:
     command: ["-node", "http://c:8080", "-payout", "erin,frank", "-tag", "miner-c", "-max-txs", "${MAX_TXS:-50}"]
     networks: [net_c]
 
-  # Nó que entra por último, começando do gênesis (perfil "late").
+  # Node that joins last, starting from genesis (profile "late").
   late:
     <<: *node
     profiles: [late]
     networks: { net_a: { aliases: [seed] } }
 
-  # Canal secundário de detecção de partição (leve, "conhecimento comum"):
-  # cada nó publica altura/trabalho/cabeçalho/locator e lê os dos outros. Representa
-  # um canal independente das rotas TCP do P2P (satélite, DNS, HTTPS espelhado...).
+  # Side channel for partition detection (lightweight, "common knowledge"):
+  # each node publishes height/work/header/locator and reads everyone else's. It
+  # stands for a channel independent of the P2P TCP routes (satellite, DNS, mirrored HTTPS...).
   beacon:
     image: minibtc:latest
     restart: unless-stopped
@@ -88,7 +88,7 @@ services:
     healthcheck: { disable: true }
     networks: [net_a, net_b, net_c]
 
-  # Observador: ligado às 3 redes, mas NÃO participa do P2P (não une as ilhas).
+  # Observer: attached to all 3 networks, but does NOT take part in P2P (does not merge the islands).
   monitor:
     image: minibtc:latest
     restart: unless-stopped
@@ -98,8 +98,8 @@ services:
     networks: [net_a, net_b, net_c]
     ports: ["127.0.0.1:18080:8080"]
 
-  # Carteira com interface gráfica: http://localhost:18090
-  # (as chaves ficam no volume "wallets", o mesmo dos mineradores e da CLI)
+  # Wallet with a graphical interface: http://localhost:18090
+  # (keys live in the "wallets" volume, shared with the miners and the CLI)
   walletd:
     image: minibtc:latest
     restart: unless-stopped
@@ -111,7 +111,7 @@ services:
     ports: ["127.0.0.1:18090:8090"]
     volumes: [wallets:/data/wallets]
 
-  # Utilitários: docker compose run --rm wallet list
+  # Utilities:   docker compose run --rm wallet list
   #              docker compose run --rm --entrypoint txgen wallet -node http://c:8080
   wallet:
     image: minibtc:latest

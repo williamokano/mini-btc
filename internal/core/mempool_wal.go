@@ -10,22 +10,22 @@ import (
 	"time"
 )
 
-// Write-ahead log da mempool.
+// Mempool write-ahead log.
 //
-// Cada mudança vira uma linha num log só de acréscimo NO MOMENTO em que
-// acontece ("add" quando a tx entra, "del" quando sai). De tempos em tempos um
-// checkpoint grava o estado inteiro (mempool.jsonl) e recomeça o log.
+// Every change becomes a line in an append-only log AT THE MOMENT it happens
+// ("add" when the tx enters, "del" when it leaves). Every so often a checkpoint
+// writes the whole state (mempool.jsonl) and restarts the log.
 //
-// Durabilidade x vazão ("group commit"): os registros vão para um buffer e,
-// a cada FsyncInterval, o buffer é gravado e sincronizado (fsync) de uma vez.
-// Uma queda abrupta perde no máximo esse intervalo. FsyncInterval = 0 faz
-// fsync a cada registro (máxima durabilidade, menor vazão).
+// Durability vs. throughput ("group commit"): records go into a buffer and,
+// every FsyncInterval, the buffer is written and synced (fsync) in one go.
+// An abrupt crash loses at most that interval. FsyncInterval = 0 does an
+// fsync on every record (maximum durability, lowest throughput).
 //
-// Checkpoint sem travar a mempool: o WAL é rotacionado (mempool.wal ->
-// mempool.wal.old, instantâneo), o snapshot é gravado atomicamente e só então
-// o .old é apagado. Replay é idempotente (add de algo que existe e del de algo
-// que não existe são inofensivos), então uma queda em qualquer ponto é segura:
-// recuperação = snapshot + wal.old + wal, nessa ordem.
+// Checkpointing without locking the mempool: the WAL is rotated (mempool.wal ->
+// mempool.wal.old, instantaneous), the snapshot is written atomically and only
+// then is the .old deleted. Replay is idempotent (adding something that exists
+// and deleting something that does not are harmless), so a crash at any point
+// is safe: recovery = snapshot + wal.old + wal, in that order.
 
 type walRecord struct {
 	Op    string    `json:"op"` // "add" | "del"
@@ -34,7 +34,7 @@ type walRecord struct {
 	Added time.Time `json:"added,omitempty"`
 }
 
-// MempoolJournal recebe as mudanças da mempool assim que acontecem.
+// MempoolJournal receives mempool changes as soon as they happen.
 type MempoolJournal interface {
 	RecordAdd(tx *Tx, added time.Time)
 	RecordDel(id Hash)
@@ -47,7 +47,7 @@ type MempoolWAL struct {
 	mu      sync.Mutex
 	f       *os.File
 	w       *bufio.Writer
-	records int // registros desde o último checkpoint
+	records int // records since the last checkpoint
 	dirty   bool
 	err     error
 	stop    chan struct{}
@@ -58,7 +58,7 @@ func (j *MempoolWAL) walPath() string  { return filepath.Join(j.dir, "mempool.wa
 func (j *MempoolWAL) oldPath() string  { return filepath.Join(j.dir, "mempool.wal.old") }
 func (j *MempoolWAL) snapPath() string { return filepath.Join(j.dir, "mempool.jsonl") }
 
-// OpenMempoolWAL abre (ou cria) o WAL no diretório e começa o group commit.
+// OpenMempoolWAL opens (or creates) the WAL in the directory and starts the group commit.
 func OpenMempoolWAL(dir string, fsyncInterval time.Duration) (*MempoolWAL, error) {
 	j := &MempoolWAL{dir: dir, FsyncInterval: fsyncInterval, stop: make(chan struct{}), done: make(chan struct{})}
 	f, err := os.OpenFile(j.walPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -128,16 +128,16 @@ func (j *MempoolWAL) syncLoop() {
 	}
 }
 
-// Records diz quantos registros o WAL acumulou desde o último checkpoint.
+// Records reports how many records the WAL has accumulated since the last checkpoint.
 func (j *MempoolWAL) Records() int {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.records
 }
 
-// Checkpoint grava o estado completo e recomeça o log.
+// Checkpoint writes the full state and restarts the log.
 func (j *MempoolWAL) Checkpoint(snapshot func() []SavedTx) error {
-	// 1. rotaciona: o que chegar daqui em diante vai para um WAL novo
+	// 1. rotate: anything arriving from now on goes to a new WAL
 	j.mu.Lock()
 	j.syncLocked()
 	j.f.Close()
@@ -153,15 +153,15 @@ func (j *MempoolWAL) Checkpoint(snapshot func() []SavedTx) error {
 	j.f, j.w, j.records = f, bufio.NewWriterSize(f, 256<<10), 0
 	j.mu.Unlock()
 
-	// 2. snapshot atômico (inclui tudo que estava no WAL antigo)
+	// 2. atomic snapshot (includes everything that was in the old WAL)
 	if err := (&FileMempoolStore{Path: j.snapPath()}).Save(snapshot()); err != nil {
 		return err
 	}
-	// 3. o WAL antigo já está contido no snapshot
+	// 3. the old WAL is already contained in the snapshot
 	return os.Remove(j.oldPath())
 }
 
-// Close faz o último fsync e para o group commit.
+// Close does the final fsync and stops the group commit.
 func (j *MempoolWAL) Close() error {
 	if j.FsyncInterval > 0 {
 		close(j.stop)
@@ -173,7 +173,7 @@ func (j *MempoolWAL) Close() error {
 	return j.f.Close()
 }
 
-// LoadMempoolState reconstrói a mempool salva: snapshot + wal.old + wal.
+// LoadMempoolState rebuilds the saved mempool: snapshot + wal.old + wal.
 func LoadMempoolState(dir string) ([]SavedTx, int, error) {
 	snap, err := NewFileMempoolStore(dir).Load()
 	if err != nil {
@@ -205,7 +205,7 @@ func LoadMempoolState(dir string) ([]SavedTx, int, error) {
 		for sc.Scan() {
 			var r walRecord
 			if json.Unmarshal(sc.Bytes(), &r) != nil {
-				break // última linha cortada por uma queda: o resto é descartado
+				break // last line cut off by a crash: the rest is discarded
 			}
 			replayed++
 			switch r.Op {

@@ -17,8 +17,8 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-// Template é o "getblocktemplate": tudo que o minerador precisa para montar
-// um bloco. O minerador escolhe as tx, monta a coinbase e o merkle root.
+// Template is the "getblocktemplate": everything the miner needs to assemble
+// a block. The miner picks the txs, builds the coinbase and the merkle root.
 type Template struct {
 	Height   int64        `json:"height"`
 	PrevHash core.Hash    `json:"prevHash"`
@@ -49,15 +49,15 @@ type Status struct {
 	Work        string    `json:"work"`
 	Bits        string    `json:"bits"`
 	Difficulty  float64   `json:"difficulty"`
-	NetHashrate float64   `json:"netHashrate"` // hashes/s estimados
+	NetHashrate float64   `json:"netHashrate"` // estimated hashes/s
 	Peers       int       `json:"peers"`
 	KnownAddrs  int       `json:"knownAddrs"`
 	Mempool     int       `json:"mempool"`
-	Blocks      int       `json:"blocks"` // todos os ramos
+	Blocks      int       `json:"blocks"` // all branches
 	Orphans     int       `json:"orphans"`
 	Utxos       int       `json:"utxos"`
 	Uptime      int64     `json:"uptime"`
-	// Alertas de possível partição (ver partition.go).
+	// Possible-partition warnings (see partition.go).
 	Warnings           []Warning `json:"warnings"`
 	PartitionSuspected bool      `json:"partitionSuspected"`
 }
@@ -78,7 +78,7 @@ func (n *Node) Status() Status {
 	return st
 }
 
-// netHashrate: trabalho dos últimos k blocos / tempo que levaram.
+// netHashrate: work of the last k blocks / time they took.
 func (n *Node) netHashrate(k int64) float64 {
 	tip := n.Chain.Tip()
 	if tip.Height < 2 {
@@ -158,7 +158,7 @@ func (n *Node) Handler() http.Handler {
 			return
 		}
 		if len(b.Txs) == 0 {
-			writeErr(w, 400, errors.New("bloco sem transações"))
+			writeErr(w, 400, errors.New("block has no transactions"))
 			return
 		}
 		res, err := n.SubmitBlock(&b)
@@ -197,12 +197,12 @@ func (n *Node) Handler() http.Handler {
 		}
 		b := n.Chain.GetBlock(h)
 		if b == nil {
-			writeErr(w, 404, errors.New("bloco não encontrado"))
+			writeErr(w, 404, errors.New("block not found"))
 			return
 		}
 		active, height := n.Chain.IsActiveBlock(h)
 		txids := make([]core.Hash, len(b.Txs))
-		inputAddrs := make([][]string, len(b.Txs)) // quem gastou cada entrada
+		inputAddrs := make([][]string, len(b.Txs)) // who spent each input
 		for i, tx := range b.Txs {
 			txids[i] = tx.ID()
 			for _, in := range tx.Inputs {
@@ -225,7 +225,7 @@ func (n *Node) Handler() http.Handler {
 		height, _ := strconv.ParseInt(r.PathValue("height"), 10, 64)
 		b := n.Chain.BlockAtHeight(height)
 		if b == nil {
-			writeErr(w, 404, errors.New("altura fora da cadeia ativa"))
+			writeErr(w, 404, errors.New("height outside the active chain"))
 			return
 		}
 		writeJSON(w, 200, map[string]any{"hash": b.Hash(), "height": height, "block": b})
@@ -236,7 +236,7 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("POST /api/addnode", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Addr string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Addr == "" {
-			writeErr(w, 400, errors.New(`envie {"addr":"host:porta"}`))
+			writeErr(w, 400, errors.New(`send {"addr":"host:port"}`))
 			return
 		}
 		n.P2P.AddNode(req.Addr)
@@ -248,7 +248,7 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("GET /api/address/{addr}", func(w http.ResponseWriter, r *http.Request) {
 		addr := r.PathValue("addr")
 		if !core.ValidAddress(addr) {
-			writeErr(w, 400, errors.New("endereço inválido"))
+			writeErr(w, 400, errors.New("invalid address"))
 			return
 		}
 		utxos := n.Chain.UtxosFor(addr)
@@ -270,7 +270,7 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("POST /api/label", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Address, Name string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !core.ValidAddress(req.Address) || len(req.Name) > 32 {
-			writeErr(w, 400, errors.New(`envie {"address":"...","name":"..."}`))
+			writeErr(w, 400, errors.New(`send {"address":"...","name":"..."}`))
 			return
 		}
 		n.SetLabel(req.Address, req.Name)
@@ -283,7 +283,7 @@ func (n *Node) Handler() http.Handler {
 	return cors(mux)
 }
 
-// UI expõe os arquivos do explorador (usado também pelo monitor).
+// UI exposes the explorer files (also used by the monitor).
 func UI() fs.FS {
 	sub, _ := fs.Sub(uiFS, "ui")
 	return sub

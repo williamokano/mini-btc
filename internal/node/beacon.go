@@ -13,23 +13,23 @@ import (
 	"minibtc/internal/p2p"
 )
 
-// BeaconSummary é o resumo leve (~1,5 KB) que cada nó publica no canal
-// secundário: o suficiente para outro nó saber se está atrás, desde quando
-// (ponto de divergência, via locator) e verificar que o anúncio custou PoW.
+// BeaconSummary is the lightweight summary (~1.5 KB) each node publishes on the
+// secondary channel: enough for another node to tell whether it is behind, since
+// when (divergence point, via the locator), and to verify the announcement cost PoW.
 type BeaconSummary struct {
 	Network   string           `json:"network"`
 	NodeID    string           `json:"nodeId"`
 	Name      string           `json:"name"`
 	Height    int64            `json:"height"`
 	Work      string           `json:"work"`
-	TipHeader core.BlockHeader `json:"tipHeader"` // 84 bytes: prova de trabalho da ponta
-	Locator   []core.Hash      `json:"locator"`   // O(log n) hashes: acha o ponto de divergência
+	TipHeader core.BlockHeader `json:"tipHeader"` // 84 bytes: proof of work of the tip
+	Locator   []core.Hash      `json:"locator"`   // O(log n) hashes: finds the divergence point
 	Received  int64            `json:"received,omitempty"`
 }
 
-var beaconInterval = 10 * time.Second // variável para os testes
+var beaconInterval = 10 * time.Second // variable so tests can override it
 
-const beaconPersist = 2 // rodadas seguidas vendo a cadeia maior antes de alertar
+const beaconPersist = 2 // consecutive rounds seeing the heavier chain before warning
 
 func (n *Node) beaconLoop(url string) {
 	api := client.New(url)
@@ -40,7 +40,7 @@ func (n *Node) beaconLoop(url string) {
 		me := BeaconSummary{Network: n.cfg.Params.NetworkID, NodeID: n.P2P.NodeID(), Name: n.cfg.Name,
 			Height: tip.Height, Work: tip.Work.String(), TipHeader: tipBlock.Header, Locator: n.Chain.Locator()}
 		if err := api.Post("/announce", me, nil); err != nil {
-			continue // canal secundário fora do ar: sem alerta (e sem falso positivo)
+			continue // secondary channel down: no warning (and no false positive)
 		}
 		var others []BeaconSummary
 		if err := api.Get("/summaries?network="+me.Network, &others); err != nil {
@@ -56,9 +56,9 @@ func (n *Node) beaconLoop(url string) {
 	}
 }
 
-// evaluateBeacon procura um anúncio VERIFICADO de cadeia mais pesada que este
-// nó não conhece, e explica: quanto mais pesada, desde quando divergimos e
-// por que provavelmente não a recebemos pelo P2P.
+// evaluateBeacon looks for a VERIFIED announcement of a heavier chain this node
+// does not know about, and explains: how much heavier, since when we diverged,
+// and why we probably are not receiving it over P2P.
 func (n *Node) evaluateBeacon(others []BeaconSummary) (string, bool) {
 	tip := n.Chain.Tip()
 	var best *BeaconSummary
@@ -74,7 +74,7 @@ func (n *Node) evaluateBeacon(others []BeaconSummary) (string, bool) {
 			continue
 		}
 		if err := verifyHeader(s, n.cfg.Params); err != nil {
-			continue // anúncio sem PoW válido: ignorado
+			continue // announcement without valid PoW: ignored
 		}
 		names = append(names, s.Name)
 		if w.Cmp(bestWork) > 0 {
@@ -94,21 +94,21 @@ func (n *Node) evaluateBeacon(others []BeaconSummary) (string, bool) {
 	pct := new(big.Float).Quo(new(big.Float).SetInt(new(big.Int).Sub(bestWork, tip.Work)), new(big.Float).SetInt(tip.Work))
 	p, _ := pct.Float64()
 	sort.Strings(names)
-	return fmt.Sprintf("o canal secundário mostra uma cadeia %.2f%% mais pesada (altura %d, anunciada por %s) que este nó NÃO recebe pelo P2P. "+
-		"As cadeias divergem desde a altura %d: os últimos %d bloco(s) deste nó, e as transações confirmadas só neles, serão revertidos quando a rede se reconectar. Motivo provável: %s",
+	return fmt.Sprintf("the secondary channel shows a chain %.2f%% heavier (height %d, announced by %s) that this node is NOT receiving over P2P. "+
+		"The chains diverge since height %d: this node's last %d block(s), and the transactions confirmed only in them, will be reverted when the network reconnects. Likely cause: %s",
 		p*100, best.Height, strings.Join(names, ", "), fork, tip.Height-fork, n.reachabilityHint(best)), true
 }
 
 func verifyHeader(s *BeaconSummary, p *core.Params) error {
 	target := core.CompactToBig(s.TipHeader.Bits)
 	if target.Sign() <= 0 || target.Cmp(p.PowLimit) > 0 || core.HashToBig(s.TipHeader.Hash()).Cmp(target) > 0 {
-		return errors.New("cabeçalho anunciado sem proof-of-work válido")
+		return errors.New("announced header has no valid proof-of-work")
 	}
 	return nil
 }
 
-// reachabilityHint olha o AddrBook: conhecemos endereços de outros grupos de
-// rede e as conexões falham (sem rota), ou nem os conhecemos (descoberta)?
+// reachabilityHint looks at the AddrBook: do we know addresses in other network
+// groups whose connections fail (no route), or do we not know them at all (discovery)?
 func (n *Node) reachabilityHint(_ *BeaconSummary) string {
 	myGroups := map[string]bool{}
 	for _, p := range n.P2P.PeerInfos() {
@@ -131,10 +131,10 @@ func (n *Node) reachabilityHint(_ *BeaconSummary) string {
 			gs = append(gs, g+".x.x")
 		}
 		sort.Strings(gs)
-		return fmt.Sprintf("este nó conhece %d endereço(s) em outros grupos de rede (%s), mas as conexões falham: não há rota TCP até eles (partição de rede).",
+		return fmt.Sprintf("this node knows %d address(es) in other network groups (%s), but connections fail: there is no TCP route to them (network partition).",
 			failing, strings.Join(gs, ", "))
 	}
-	return "este nó não conhece nenhum endereço fora do seu grupo de rede: falha de descoberta ou isolamento total."
+	return "this node knows no address outside its own network group: discovery failure or total isolation."
 }
 
 func (d *partitionDetector) setExternal(n *Node, on bool, msg string) {
@@ -143,10 +143,10 @@ func (d *partitionDetector) setExternal(n *Node, on bool, msg string) {
 	if d.active == nil {
 		d.active, d.notified = map[string]Warning{}, map[string]bool{}
 	}
-	const kind = "cadeia-maior-externa"
+	const kind = "heavier-external-chain"
 	if !on {
 		if _, was := d.active[kind]; was {
-			n.recordEvent("partition", "alerta encerrado: "+kind)
+			n.recordEvent("partition", "warning cleared: "+kind)
 			delete(d.active, kind)
 		}
 		return

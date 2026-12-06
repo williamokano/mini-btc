@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
-# Estado da rede inteira, via monitor.
+# State of the whole network, via the monitor.
 exec python3 "$(dirname "$0")/snap.py" status

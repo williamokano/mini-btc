@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mini-btc · explorador ao vivo</title>
+<title>mini-btc · live explorer</title>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e;
@@ -71,71 +71,238 @@
   .rate { display: inline-block; min-width: 44px; text-align: right; padding: 0 5px; border-radius: 4px; }
   .help { font-size: 12.5px; color: var(--muted); }
   .help code { color: var(--text); }
+  .langtog { font-size: 12px; white-space: nowrap; color: var(--muted); }
+  .langtog a { color: var(--muted); cursor: pointer; }
+  .langtog a.on { color: var(--accent); font-weight: 700; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
-  <h1><b>₿</b> mini-btc · explorador</h1>
-  <input id="nodes" title="URLs dos nós, separadas por vírgula" spellcheck="false">
-  <button id="apply">aplicar</button>
-  <input id="search" placeholder="buscar: txid, hash de bloco ou altura" spellcheck="false" style="flex:0 0 330px">
+  <h1><b>₿</b> mini-btc · <span data-i18n="h1">explorer</span></h1>
+  <input id="nodes" data-i18n-title="nodesInputTitle" spellcheck="false">
+  <button id="apply" data-i18n="apply">apply</button>
+  <input id="search" data-i18n-placeholder="searchPlaceholder" spellcheck="false" style="flex:0 0 330px">
+  <span class="langtog"><a data-lang="en">EN</a> | <a data-lang="pt-BR">PT-BR</a></span>
 </header>
 <main>
   <section class="full">
-    <h2><span>Nós <span class="muted" style="text-transform:none;letter-spacing:0">(cor = ponta da cadeia; laranja = a de mais trabalho; cores diferentes = nós discordam = split-brain)</span></span><span id="clock" class="muted"></span></h2>
+    <h2><span><span data-i18n="sec.nodes">Nodes</span> <span class="muted" style="text-transform:none;letter-spacing:0" data-i18n="sec.nodesHint"></span></span><span id="clock" class="muted"></span></h2>
     <div class="cards" id="cards"></div>
   </section>
 
   <section class="full">
-    <h2><span>Árvore de blocos (todos os ramos vistos por todos os nós)</span><span class="legend" id="legend"></span></h2>
+    <h2><span data-i18n="sec.tree">Block tree</span><span class="legend" id="legend"></span></h2>
     <div id="tree"></div>
-    <div class="help">Cada coluna é uma altura. A trilha de cima é o ramo com <b>mais trabalho acumulado</b>; trilhas abaixo são forks.
-      Blocos apagados são <i>stale</i>: nenhum nó os tem mais na cadeia ativa (foram desfeitos por uma reorg).
-      As etiquetas abaixo dos blocos mostram onde está a ponta de cada nó. Clique num bloco para ver as transações.</div>
+    <div class="help" data-i18n="help.tree"></div>
   </section>
 
   <section class="full">
-    <h2><span>Blocos recentes <span class="muted" id="blksrc"></span></span><span class="muted" style="text-transform:none;letter-spacing:0">clique numa linha para ver as transações</span></h2>
+    <h2><span><span data-i18n="sec.blocks">Recent blocks</span> <span class="muted" id="blksrc"></span></span><span class="muted" style="text-transform:none;letter-spacing:0" data-i18n="sec.blocksHint"></span></h2>
     <div class="scrollbox"><table id="blocks"></table></div>
   </section>
 
   <section>
-    <h2>Eventos (log de todos os nós)</h2>
+    <h2 data-i18n="sec.events">Events</h2>
     <div id="events"></div>
   </section>
 
   <section>
-    <h2><span>Topologia P2P</span><a id="topolink" target="_blank" style="color:var(--info);text-transform:none;letter-spacing:0;font-weight:400">tela cheia, tempo real ↗</a></h2>
+    <h2><span data-i18n="sec.p2p">P2P topology</span><a id="topolink" target="_blank" style="color:var(--info);text-transform:none;letter-spacing:0;font-weight:400" data-i18n="topoLink"></a></h2>
     <div id="graph"></div>
-    <div class="help">Arestas = conexões TCP ativas. Cor = ponta da cadeia (laranja = mais trabalho); componentes desconectados = partições.</div>
+    <div class="help" data-i18n="help.p2p"></div>
   </section>
 
   <section>
-    <h2><span>Carteiras e saldos <span class="muted" id="balsrc"></span></span></h2>
+    <h2><span><span data-i18n="sec.balances">Wallets and balances</span> <span class="muted" id="balsrc"></span></span></h2>
     <div class="scrollbox"><table id="balances"></table></div>
-    <div class="help" style="margin-top:8px">Saldo = soma das UTXOs do endereço segundo o nó selecionado.
-      Crie carteiras com <code>wallet new alice bob</code> e envie com <code>wallet send -from alice -to bob -amount 5</code>.</div>
+    <div class="help" style="margin-top:8px" data-i18n="help.balances"></div>
   </section>
 
   <section>
-    <h2><span>Mempool: a fila <span class="muted" id="mpsrc"></span></span></h2>
-    <div class="help" style="margin-bottom:6px">Na ordem em que um minerador escolhe: maior <b>taxa por byte</b> primeiro (pais sempre antes das filhas). Quem paga mais "fura a fila".</div>
+    <h2><span><span data-i18n="sec.mempool">Mempool: the queue</span> <span class="muted" id="mpsrc"></span></span></h2>
+    <div class="help" style="margin-bottom:6px" data-i18n="help.mempool"></div>
     <div class="scrollbox"><table id="mempool"></table></div>
   </section>
 </main>
 
-<dialog id="dlg"><div id="dlgbody"></div><form method="dialog" style="text-align:right"><button class="btn">fechar</button></form></dialog>
+<dialog id="dlg"><div id="dlgbody"></div><form method="dialog" style="text-align:right"><button class="btn" data-i18n="close">close</button></form></dialog>
 
 <script>
+// ---------- i18n ----------
+// Language: ?lang=, else localStorage "minibtc.lang" (shared by all UIs), else 'en'.
+const I18N = {
+  en: {
+    title: 'mini-btc · live explorer',
+    h1: 'explorer',
+    nodesInputTitle: 'node URLs, comma-separated',
+    apply: 'apply',
+    searchPlaceholder: 'search: txid, block hash or height',
+    'sec.nodes': 'Nodes',
+    'sec.nodesHint': '(color = chain tip; orange = the one with most work; different colors = nodes disagree = split-brain)',
+    'sec.tree': 'Block tree (all branches seen by all nodes)',
+    'help.tree': `Each column is a height. The top lane is the branch with the <b>most accumulated work</b>; lanes below are forks.
+      Faded blocks are <i>stale</i>: no node has them in its active chain anymore (they were undone by a reorg).
+      The labels below the blocks show where each node's tip is. Click a block to see its transactions.`,
+    'sec.blocks': 'Recent blocks',
+    'sec.blocksHint': 'click a row to see the transactions',
+    'sec.events': 'Events (log from all nodes)',
+    'sec.p2p': 'P2P topology',
+    topoLink: 'full screen, real time ↗',
+    'help.p2p': 'Edges = active TCP connections. Color = chain tip (orange = most work); disconnected components = partitions.',
+    'sec.balances': 'Wallets and balances',
+    'help.balances': `Balance = sum of the address's UTXOs according to the selected node.
+      Create wallets with <code>wallet new alice bob</code> and send with <code>wallet send -from alice -to bob -amount 5</code>.`,
+    'sec.mempool': 'Mempool: the queue',
+    'help.mempool': 'In the order a miner picks them: highest <b>fee per byte</b> first (parents always before children). Whoever pays more "jumps the queue".',
+    close: 'close',
+    offline: 'offline',
+    'card.peers': 'peers {peers} · addresses {addrs} · mempool {mempool}',
+    'card.difficulty': 'difficulty {d} · {rate} MH/s',
+    'card.blocks': 'blocks in tree {blocks} · orphans {orphans}',
+    noData: 'no data',
+    'tree.miner': 'miner',
+    'tree.activeIn': 'active in',
+    'tree.noneStale': 'no node (stale)',
+    accordingTo: '(according to {name})',
+    'bal.wallet': 'wallet',
+    'bal.address': 'address',
+    'bal.balance': 'balance',
+    'mp.src': '({n} tx, according to {name})',
+    'mp.empty': 'empty: no pending transactions',
+    'mp.to': 'to',
+    'mp.fee': 'fee',
+    'mp.waiting': 'waiting',
+    'mp.dependsOn': 'depends on {n} unconfirmed tx',
+    'mp.more': '… {n} more in the queue',
+    'blk.src': '(active chain according to {name})',
+    'blk.height': 'height',
+    'blk.time': 'time',
+    'blk.interval': 'interval',
+    'blk.fees': 'fees',
+    'blk.reward': 'reward',
+    'blk.miner': 'miner',
+    'blk.rateRange': 'sat/byte (min..max)',
+    'blk.coinbaseOnly': 'coinbase only',
+    'alert.txNotFound': 'transaction not found (neither in the mempool nor in the active chain)',
+    'alert.heightOut': 'height outside the active chain',
+    'alert.badQuery': 'type a height, a block hash or a txid (64 hex)',
+    'tx.pendingTitle': 'Pending transaction',
+    'tx.pre.txid': 'txid     {txid}',
+    'tx.pre.fee': 'fee      {fee} ({rate} sat/byte, {size} bytes)',
+    'tx.pre.waiting': 'waiting  {s}s',
+    'tx.pre.depends': 'depends on {n} unconfirmed tx',
+    'b.coinbaseIns': 'coinbase (new coins + fees)',
+    'b.fee': 'fee',
+    'b.title': 'Block #{h}',
+    'b.active': 'active chain',
+    'b.side': 'side branch',
+    'b.pre.prev': 'previous   ',
+    'b.pre.txs': 'transactions {n} + coinbase    total fees {fees}',
+  },
+  'pt-BR': {
+    title: 'mini-btc · explorador ao vivo',
+    h1: 'explorador',
+    nodesInputTitle: 'URLs dos nós, separadas por vírgula',
+    apply: 'aplicar',
+    searchPlaceholder: 'buscar: txid, hash de bloco ou altura',
+    'sec.nodes': 'Nós',
+    'sec.nodesHint': '(cor = ponta da cadeia; laranja = a de mais trabalho; cores diferentes = nós discordam = split-brain)',
+    'sec.tree': 'Árvore de blocos (todos os ramos vistos por todos os nós)',
+    'help.tree': `Cada coluna é uma altura. A trilha de cima é o ramo com <b>mais trabalho acumulado</b>; trilhas abaixo são forks.
+      Blocos apagados são <i>stale</i>: nenhum nó os tem mais na cadeia ativa (foram desfeitos por uma reorg).
+      As etiquetas abaixo dos blocos mostram onde está a ponta de cada nó. Clique num bloco para ver as transações.`,
+    'sec.blocks': 'Blocos recentes',
+    'sec.blocksHint': 'clique numa linha para ver as transações',
+    'sec.events': 'Eventos (log de todos os nós)',
+    'sec.p2p': 'Topologia P2P',
+    topoLink: 'tela cheia, tempo real ↗',
+    'help.p2p': 'Arestas = conexões TCP ativas. Cor = ponta da cadeia (laranja = mais trabalho); componentes desconectados = partições.',
+    'sec.balances': 'Carteiras e saldos',
+    'help.balances': `Saldo = soma das UTXOs do endereço segundo o nó selecionado.
+      Crie carteiras com <code>wallet new alice bob</code> e envie com <code>wallet send -from alice -to bob -amount 5</code>.`,
+    'sec.mempool': 'Mempool: a fila',
+    'help.mempool': 'Na ordem em que um minerador escolhe: maior <b>taxa por byte</b> primeiro (pais sempre antes das filhas). Quem paga mais "fura a fila".',
+    close: 'fechar',
+    offline: 'offline',
+    'card.peers': 'peers {peers} · endereços {addrs} · mempool {mempool}',
+    'card.difficulty': 'dificuldade {d} · {rate} MH/s',
+    'card.blocks': 'blocos na árvore {blocks} · órfãos {orphans}',
+    noData: 'sem dados',
+    'tree.miner': 'minerador',
+    'tree.activeIn': 'ativo em',
+    'tree.noneStale': 'nenhum nó (stale)',
+    accordingTo: '(segundo {name})',
+    'bal.wallet': 'carteira',
+    'bal.address': 'endereço',
+    'bal.balance': 'saldo',
+    'mp.src': '({n} tx, segundo {name})',
+    'mp.empty': 'vazia: nenhuma transação pendente',
+    'mp.to': 'para',
+    'mp.fee': 'taxa',
+    'mp.waiting': 'esperando',
+    'mp.dependsOn': 'depende de {n} tx não confirmada(s)',
+    'mp.more': '… mais {n} na fila',
+    'blk.src': '(cadeia ativa segundo {name})',
+    'blk.height': 'altura',
+    'blk.time': 'hora',
+    'blk.interval': 'intervalo',
+    'blk.fees': 'taxas',
+    'blk.reward': 'recompensa',
+    'blk.miner': 'minerador',
+    'blk.rateRange': 'sat/byte (mín..máx)',
+    'blk.coinbaseOnly': 'só coinbase',
+    'alert.txNotFound': 'transação não encontrada (nem na mempool, nem na cadeia ativa)',
+    'alert.heightOut': 'altura fora da cadeia ativa',
+    'alert.badQuery': 'digite uma altura, um hash de bloco ou um txid (64 hex)',
+    'tx.pendingTitle': 'Transação pendente',
+    'tx.pre.txid': 'txid       {txid}',
+    'tx.pre.fee': 'taxa       {fee} ({rate} sat/byte, {size} bytes)',
+    'tx.pre.waiting': 'esperando  {s}s',
+    'tx.pre.depends': 'depende de {n} tx não confirmada(s)',
+    'b.coinbaseIns': 'coinbase (moeda nova + taxas)',
+    'b.fee': 'taxa',
+    'b.title': 'Bloco #{h}',
+    'b.active': 'cadeia ativa',
+    'b.side': 'ramo lateral',
+    'b.pre.prev': 'anterior   ',
+    'b.pre.txs': 'transações  {n} + coinbase    taxas totais {fees}',
+  },
+};
+const LANG = (() => {
+  const pick = (v) => v && Object.keys(I18N).find(k => k.toLowerCase() === v.toLowerCase());
+  return pick(new URLSearchParams(location.search).get('lang')) || pick(localStorage.getItem('minibtc.lang')) || 'en';
+})();
+const LOCALE = LANG === 'pt-BR' ? 'pt-BR' : 'en-US';
+function t(key, vars) {
+  let s = I18N[LANG][key] ?? I18N.en[key] ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  return s;
+}
+function applyI18n() {
+  document.documentElement.lang = LANG;
+  document.title = t('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.innerHTML = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('.langtog a').forEach(a => {
+    a.classList.toggle('on', a.dataset.lang === LANG);
+    a.onclick = () => {
+      localStorage.setItem('minibtc.lang', a.dataset.lang);
+      const u = new URL(location.href); u.searchParams.delete('lang'); location.href = u.toString();
+    };
+  });
+}
+applyI18n();
+
 const $ = (s) => document.querySelector(s);
 const short = (h) => h ? h.slice(0, 10) : '';
-const coins = (s) => (s / 1e8).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
+const coins = (s) => (s / 1e8).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
-// ---------- configuração dos nós ----------
-// Servido pelo monitor (/explorer/): a lista vem do monitor e cada nó é
-// acessado pelo proxy /node/<nome>. Servido por um nó: ?nodes=, localStorage
-// ou as portas 1808x.
+// ---------- node configuration ----------
+// Served by the monitor (/explorer/): the list comes from the monitor and each node is
+// reached through the /node/<name> proxy. Served by a node: ?nodes=, localStorage
+// or the 1808x ports.
 const VIA_MONITOR = location.pathname.startsWith('/explorer');
 const TOPO_URL = VIA_MONITOR ? '/' : `${location.protocol}//${location.hostname}:18080/`;
 function defaultNodes() {
@@ -167,7 +334,7 @@ async function loadMonitorNodes() {
   }
 }
 
-// ---------- estado ----------
+// ---------- state ----------
 const state = { nodes: {}, events: [], seenBlocks: new Set(), labels: {}, selected: null, lastTips: {} };
 
 async function getJSON(url) {
@@ -177,9 +344,9 @@ async function getJSON(url) {
   catch { return null; } finally { clearTimeout(t); }
 }
 
-// Cor por ponta da cadeia: cada ponta distinta recebe uma cor da paleta,
-// ordenadas por trabalho acumulado. Laranja = cadeia com mais trabalho.
-// (Derivar a cor do hash podia dar cores iguais para pontas diferentes.)
+// Color per chain tip: each distinct tip gets a palette color,
+// ordered by accumulated work. Orange = the chain with the most work.
+// (Deriving the color from the hash could give equal colors to different tips.)
 const tipPalette = ['#f7931a', '#d2a8ff', '#3fb950', '#58a6ff', '#ff7b72', '#e3b341'];
 function computeTipColors() {
   const tips = new Map();
@@ -201,7 +368,7 @@ function minerColor(addr) {
 }
 const label = (addr) => state.labels[addr] || short(addr);
 
-// ---------- coleta ----------
+// ---------- polling ----------
 async function poll(url) {
   const n = state.nodes[url] || (state.nodes[url] = { url, since: 0 });
   const [status, tree, peers] = await Promise.all([
@@ -230,28 +397,28 @@ async function tick() {
     renderMempool(await getJSON(state.selected + '/api/mempool'));
     renderBlocks(await getJSON(state.selected + '/api/blocks?limit=25'));
   }
-  $('#clock').textContent = new Date().toLocaleTimeString('pt-BR');
+  $('#clock').textContent = new Date().toLocaleTimeString(LOCALE);
 }
 
-// ---------- renderização ----------
+// ---------- rendering ----------
 function renderCards() {
   $('#cards').innerHTML = NODES.map(url => {
     const n = state.nodes[url];
-    if (!n || !n.online) return `<div class="card off"><div class="name">${url.replace(/^https?:\/\//, '')}</div><div class="kv">offline</div></div>`;
+    if (!n || !n.online) return `<div class="card off"><div class="name">${url.replace(/^https?:\/\//, '')}</div><div class="kv">${t('offline')}</div></div>`;
     const s = n.status;
     return `<div class="card ${state.selected === url ? 'sel' : ''}" style="--tipc:${hashColor(s.tip)}" data-url="${url}">
       <div class="name">${s.name} <span class="chip" style="background:${hashColor(s.tip)}">${short(s.tip)}</span></div>
       <div class="h">#${s.height}</div>
-      <div class="kv">peers ${s.peers} · endereços ${s.knownAddrs} · mempool ${s.mempool}</div>
-      <div class="kv">dificuldade ${s.difficulty.toFixed(1)} · ${(s.netHashrate / 1e6).toFixed(2)} MH/s</div>
-      <div class="kv">blocos na árvore ${s.blocks} · órfãos ${s.orphans}</div>
+      <div class="kv">${t('card.peers', { peers: s.peers, addrs: s.knownAddrs, mempool: s.mempool })}</div>
+      <div class="kv">${t('card.difficulty', { d: s.difficulty.toFixed(1), rate: (s.netHashrate / 1e6).toFixed(2) })}</div>
+      <div class="kv">${t('card.blocks', { blocks: s.blocks, orphans: s.orphans })}</div>
     </div>`;
   }).join('');
   document.querySelectorAll('.card[data-url]').forEach(el => el.onclick = () => { state.selected = el.dataset.url; tick(); });
 }
 
 function renderTree() {
-  // união das árvores de todos os nós
+  // union of the trees of all nodes
   const blocks = new Map();
   const tips = {};
   let maxH = 0;
@@ -267,14 +434,14 @@ function renderTree() {
       maxH = Math.max(maxH, b.height);
     }
   }
-  if (!blocks.size) { $('#tree').innerHTML = '<p class="muted">sem dados</p>'; return; }
+  if (!blocks.size) { $('#tree').innerHTML = `<p class="muted">${t('noData')}</p>`; return; }
   const minH = Math.max(0, maxH - 24);
   const list = [...blocks.values()].filter(b => b.height >= minH);
   const byHash = new Map(list.map(b => [b.hash, b]));
   const children = new Map();
   for (const b of list) children.set(b.prev, (children.get(b.prev) || []).concat(b));
 
-  // trilhas: ramo de maior trabalho na trilha 0, os demais abaixo
+  // lanes: the most-work branch on lane 0, the others below
   const leaves = list.filter(b => !children.has(b.hash)).sort((a, b) => (BigInt(b.work) > BigInt(a.work) ? 1 : -1));
   const lane = new Map();
   let lanes = 0;
@@ -299,7 +466,7 @@ function renderTree() {
       <rect width="${BW}" height="${BH}" fill="${minerColor(b.miner)}" stroke="#000"/>
       <text x="6" y="14">#${b.height} · ${b.txs}tx</text>
       <text x="6" y="27">${short(b.hash).slice(0, 9)}</text>
-      <title>${b.hash}\nminerador: ${label(b.miner)}\nativo em: ${b.activeIn.join(', ') || 'nenhum nó (stale)'}</title></g>`;
+      <title>${b.hash}\n${t('tree.miner')}: ${label(b.miner)}\n${t('tree.activeIn')}: ${b.activeIn.join(', ') || t('tree.noneStale')}</title></g>`;
     if (tips[b.hash]) {
       dots += `<g class="tipdot" transform="translate(${x(b)},${y(b) + BH + 11})"><text>▲ ${tips[b.hash].join(' ')}</text></g>`;
     }
@@ -313,10 +480,10 @@ function renderTree() {
 
 function renderEvents() {
   const el = $('#events');
-  const seenUntil = state.evRenderedUntil || 0; // só eventos novos ganham destaque
+  const seenUntil = state.evRenderedUntil || 0; // only new events get highlighted
   state.evRenderedUntil = state.events.length ? state.events[state.events.length - 1].time : seenUntil;
   el.innerHTML = state.events.slice().reverse().map(e =>
-    `<div class="ev k-${e.kind} ${e.time > seenUntil && seenUntil ? 'new' : ''}"><span class="t">${new Date(e.time).toLocaleTimeString('pt-BR')}</span> <b>${e.node}</b> ${escapeHTML(e.msg)}</div>`).join('');
+    `<div class="ev k-${e.kind} ${e.time > seenUntil && seenUntil ? 'new' : ''}"><span class="t">${new Date(e.time).toLocaleTimeString(LOCALE)}</span> <b>${e.node}</b> ${escapeHTML(e.msg)}</div>`).join('');
 }
 const escapeHTML = (s) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
@@ -354,15 +521,15 @@ function renderGraph() {
 function renderBalances() {
   const n = state.nodes[state.selected];
   if (!n || !n.balances) return;
-  $('#balsrc').textContent = `(segundo ${n.status.name})`;
+  $('#balsrc').textContent = t('accordingTo', { name: n.status.name });
   const rows = Object.entries(n.balances).filter(([a]) => !/^0+$/.test(a)).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((s, [, v]) => s + v, 0);
-  $('#balances').innerHTML = `<tr><th>carteira</th><th>endereço</th><th class="num">saldo</th><th class="num">%</th></tr>` +
+  $('#balances').innerHTML = `<tr><th>${t('bal.wallet')}</th><th>${t('bal.address')}</th><th class="num">${t('bal.balance')}</th><th class="num">%</th></tr>` +
     rows.map(([a, v]) => `<tr><td><span class="chip" style="background:${minerColor(a)}">${state.labels[a] || '—'}</span></td>
       <td>${short(a)}…</td><td class="num">${coins(v)}</td><td class="num">${(100 * v / total).toFixed(1)}</td></tr>`).join('');
 }
 
-// cor da taxa por byte: vermelho (barata) -> verde (cara), escala log
+// fee-rate color: red (cheap) -> green (expensive), log scale
 function rateColor(r) {
   const t = Math.max(0, Math.min(1, Math.log10(Math.max(r, 0.01) * 100) / 5));
   return `hsl(${Math.round(t * 120)}, 60%, 30%)`;
@@ -371,42 +538,42 @@ const fmtRate = r => r >= 100 ? r.toFixed(0) : r >= 1 ? r.toFixed(1) : r.toFixed
 
 function renderMempool(entries) {
   const n = state.nodes[state.selected];
-  $('#mpsrc').textContent = n?.online ? `(${entries ? entries.length : 0} tx, segundo ${n.status.name})` : '';
-  if (!entries || !entries.length) { $('#mempool').innerHTML = '<tr><td class="muted">vazia: nenhuma transação pendente</td></tr>'; return; }
+  $('#mpsrc').textContent = n?.online ? t('mp.src', { n: entries ? entries.length : 0, name: n.status.name }) : '';
+  if (!entries || !entries.length) { $('#mempool').innerHTML = `<tr><td class="muted">${t('mp.empty')}</td></tr>`; return; }
   const now = Date.now() / 1000;
   const shown = entries.slice(0, 400);
-  $('#mempool').innerHTML = `<tr><th>#</th><th>txid</th><th>para</th><th class="num">taxa</th><th class="num">sat/byte</th><th class="num">esperando</th></tr>` +
+  $('#mempool').innerHTML = `<tr><th>#</th><th>txid</th><th>${t('mp.to')}</th><th class="num">${t('mp.fee')}</th><th class="num">sat/byte</th><th class="num">${t('mp.waiting')}</th></tr>` +
     shown.map((e, i) => {
       const r = e.fee / e.size;
       const wait = Math.max(0, Math.round(now - new Date(e.added).getTime() / 1000));
-      return `<tr><td class="muted">${i + 1}</td><td>${short(e.id)}${e.depth ? ` <span class="muted" title="depende de ${e.depth} tx não confirmada(s)">↳${e.depth}</span>` : ''}</td>
+      return `<tr><td class="muted">${i + 1}</td><td>${short(e.id)}${e.depth ? ` <span class="muted" title="${t('mp.dependsOn', { n: e.depth })}">↳${e.depth}</span>` : ''}</td>
         <td>${e.tx.outputs.slice(0, 2).map(o => label(o.address)).join(', ')}${e.tx.outputs.length > 2 ? ' …' : ''}</td>
         <td class="num">${coins(e.fee)}</td><td class="num"><span class="rate" style="background:${rateColor(r)}">${fmtRate(r)}</span></td><td class="num">${wait}s</td></tr>`;
-    }).join('') + (entries.length > shown.length ? `<tr><td colspan="6" class="muted">… mais ${entries.length - shown.length} na fila</td></tr>` : '');
+    }).join('') + (entries.length > shown.length ? `<tr><td colspan="6" class="muted">${t('mp.more', { n: entries.length - shown.length })}</td></tr>` : '');
 }
 
 function renderBlocks(list) {
   const n = state.nodes[state.selected];
-  $('#blksrc').textContent = n?.online ? `(cadeia ativa segundo ${n.status.name})` : '';
+  $('#blksrc').textContent = n?.online ? t('blk.src', { name: n.status.name }) : '';
   if (!list) return;
-  $('#blocks').innerHTML = `<tr><th>altura</th><th>hash</th><th>hora</th><th class="num">intervalo</th><th class="num">tx</th><th class="num">taxas</th><th class="num">recompensa</th><th>minerador</th><th class="num">sat/byte (mín..máx)</th></tr>` +
+  $('#blocks').innerHTML = `<tr><th>${t('blk.height')}</th><th>hash</th><th>${t('blk.time')}</th><th class="num">${t('blk.interval')}</th><th class="num">tx</th><th class="num">${t('blk.fees')}</th><th class="num">${t('blk.reward')}</th><th>${t('blk.miner')}</th><th class="num">${t('blk.rateRange')}</th></tr>` +
     list.map(b => `<tr data-hash="${b.hash}"><td><b>#${b.height}</b></td><td>${short(b.hash)}</td>
-      <td>${new Date(b.time * 1000).toLocaleTimeString('pt-BR')}</td><td class="num">${b.interval}s</td>
+      <td>${new Date(b.time * 1000).toLocaleTimeString(LOCALE)}</td><td class="num">${b.interval}s</td>
       <td class="num">${b.txs - 1}</td><td class="num">${coins(b.fees)}</td><td class="num">${coins(b.reward)}</td>
       <td><span class="chip" style="background:${minerColor(b.miner)}">${label(b.miner)}</span></td>
-      <td class="num">${b.txs > 1 ? `<span class="rate" style="background:${rateColor(b.minFeeRate)}">${fmtRate(b.minFeeRate)}</span> .. <span class="rate" style="background:${rateColor(b.maxFeeRate)}">${fmtRate(b.maxFeeRate)}</span>` : '<span class="muted">só coinbase</span>'}</td></tr>`).join('');
+      <td class="num">${b.txs > 1 ? `<span class="rate" style="background:${rateColor(b.minFeeRate)}">${fmtRate(b.minFeeRate)}</span> .. <span class="rate" style="background:${rateColor(b.maxFeeRate)}">${fmtRate(b.maxFeeRate)}</span>` : `<span class="muted">${t('blk.coinbaseOnly')}</span>`}</td></tr>`).join('');
   document.querySelectorAll('#blocks tr[data-hash]').forEach(tr => tr.onclick = () => showBlock(tr.dataset.hash));
 }
 
 async function showTx(txid) {
   const src = state.selected || NODES[0];
   const d = await getJSON(`${src}/api/tx/${txid}`);
-  if (!d) { alert('transação não encontrada (nem na mempool, nem na cadeia ativa)'); return; }
+  if (!d) { alert(t('alert.txNotFound')); return; }
   if (d.status === 'confirmed') return showBlock(d.location.blockHash, txid);
-  $('#dlgbody').innerHTML = `<h3 style="margin-top:0">Transação pendente <span class="chip" style="background:var(--info)">mempool</span></h3>
-    <pre>txid       ${d.txid}
-taxa       ${coins(d.fee)} (${fmtRate(d.feeRate)} sat/byte, ${d.size} bytes)
-esperando  ${Math.round(Date.now() / 1000 - d.added)}s${d.depth ? `\ndepende de ${d.depth} tx não confirmada(s)` : ''}</pre>
+  $('#dlgbody').innerHTML = `<h3 style="margin-top:0">${t('tx.pendingTitle')} <span class="chip" style="background:var(--info)">mempool</span></h3>
+    <pre>${t('tx.pre.txid', { txid: d.txid })}
+${t('tx.pre.fee', { fee: coins(d.fee), rate: fmtRate(d.feeRate), size: d.size })}
+${t('tx.pre.waiting', { s: Math.round(Date.now() / 1000 - d.added) })}${d.depth ? `\n${t('tx.pre.depends', { n: d.depth })}` : ''}</pre>
     <div class="tx">${d.tx.outputs.map(o => `${coins(o.value)} → <b>${label(o.address)}</b>`).join('<br>')}</div>`;
   $('#dlg').showModal();
 }
@@ -415,9 +582,9 @@ $('#search').addEventListener('keydown', async e => {
   if (e.key !== 'Enter') return;
   const q = e.target.value.trim();
   const src = state.selected || NODES[0];
-  if (/^\d+$/.test(q)) { const b = await getJSON(`${src}/api/block-at/${q}`); return b ? showBlock(b.hash) : alert('altura fora da cadeia ativa'); }
+  if (/^\d+$/.test(q)) { const b = await getJSON(`${src}/api/block-at/${q}`); return b ? showBlock(b.hash) : alert(t('alert.heightOut')); }
   if (/^[0-9a-f]{64}$/i.test(q)) { const b = await getJSON(`${src}/api/block/${q}`); return b ? showBlock(q) : showTx(q); }
-  alert('digite uma altura, um hash de bloco ou um txid (64 hex)');
+  alert(t('alert.badQuery'));
 });
 
 async function showBlock(hash, highlightTx) {
@@ -427,24 +594,24 @@ async function showBlock(hash, highlightTx) {
   if (!d) return;
   const h = d.block.header;
   const txs = d.block.txs.map((tx, i) => {
-    const ins = i === 0 ? '<i>coinbase (moeda nova + taxas)</i>' :
+    const ins = i === 0 ? `<i>${t('b.coinbaseIns')}</i>` :
       tx.inputs.map((x, j) => `${short(x.prev.txid)}:${x.prev.index} <span class="muted">(${label(d.inputAddrs[i][j])})</span>`).join('<br>');
     const outs = tx.outputs.map(o => `${coins(o.value)} → <b>${label(o.address)}</b>`).join('<br>');
-    const fee = i === 0 ? '' : d.fees[i] >= 0 ? ` · taxa <b>${coins(d.fees[i])}</b> (${fmtRate(d.fees[i] / d.sizes[i])} sat/byte)` : '';
+    const fee = i === 0 ? '' : d.fees[i] >= 0 ? ` · ${t('b.fee')} <b>${coins(d.fees[i])}</b> (${fmtRate(d.fees[i] / d.sizes[i])} sat/byte)` : '';
     const hl = d.txids[i] === highlightTx ? ' style="border-color:var(--accent);box-shadow:0 0 0 2px #f7931a55"' : '';
     return `<div class="tx"${hl}><div class="muted">tx ${d.txids[i]}${fee}</div><div style="display:grid;grid-template-columns:1fr auto 1fr;gap:10px;margin-top:6px"><div>${ins}</div><div class="arrow">➜</div><div>${outs}</div></div></div>`;
   }).join('');
-  $('#dlgbody').innerHTML = `<h3 style="margin-top:0">Bloco #${d.height} ${d.active ? '<span class="chip" style="background:var(--ok)">cadeia ativa</span>' : '<span class="chip" style="background:var(--muted)">ramo lateral</span>'}</h3>
+  $('#dlgbody').innerHTML = `<h3 style="margin-top:0">${t('b.title', { h: d.height })} ${d.active ? `<span class="chip" style="background:var(--ok)">${t('b.active')}</span>` : `<span class="chip" style="background:var(--muted)">${t('b.side')}</span>`}</h3>
     <pre>hash        ${d.hash}
-anterior    ${h.prevBlock}
+${t('b.pre.prev')} ${h.prevBlock}
 merkle root ${h.merkleRoot}
-timestamp   ${new Date(h.timestamp * 1000).toLocaleString('pt-BR')}
+timestamp   ${new Date(h.timestamp * 1000).toLocaleString(LOCALE)}
 bits        ${h.bits.toString(16)}   nonce ${h.nonce}
-transações  ${d.block.txs.length - 1} + coinbase    taxas totais ${coins(d.totalFees)}</pre>${txs}`;
+${t('b.pre.txs', { n: d.block.txs.length - 1, fees: coins(d.totalFees) })}</pre>${txs}`;
   $('#dlg').showModal();
 }
 
-// Com muitos nós, atualiza com menos frequência para não sobrecarregar.
+// With many nodes, refresh less often to avoid overload.
 (async function loop() {
   await loadMonitorNodes();
   await tick();

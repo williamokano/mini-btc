@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mini-btc · simulador</title>
+<title>mini-btc · simulator</title>
 <style>
   :root { --bg:#0b0e13; --panel:#131820; --panel2:#0f141b; --line:#273040; --text:#e7ecf3; --muted:#8d98a8;
           --accent:#f7931a; --ok:#3fb950; --bad:#f85149; --info:#58a6ff; --mono: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -41,57 +41,123 @@
   .busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); } .dot.on { background: var(--accent); animation: b 1s infinite; }
   @keyframes b { 50% { opacity: .3; } }
+  .lang { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .lang button { border: 0; border-radius: 0; padding: 4px 9px; font-size: 12px; background: var(--panel2); }
+  .lang button.on { background: var(--accent); color: #000; font-weight: 700; }
 </style>
 </head>
 <body>
 <header>
-  <h1><b>₿</b> mini-btc · simulador</h1>
-  <span class="busy"><span class="dot" id="dot"></span><span id="busytxt">pronto</span></span>
+  <h1><b>₿</b> mini-btc · <span data-i18n="sim">simulator</span></h1>
+  <span class="busy"><span class="dot" id="dot"></span><span id="busytxt">ready</span></span>
   <span style="margin-left:auto"></span>
-  <a href="http://localhost:18080" target="_blank">topologia ↗</a>
-  <a href="http://localhost:18080/explorer/" target="_blank">explorador ↗</a>
-  <a href="http://localhost:18090" target="_blank">carteira ↗</a>
+  <a href="http://localhost:18080/" target="_blank" data-i18n="topology" data-langlink>topology ↗</a>
+  <a href="http://localhost:18080/explorer/" target="_blank" data-i18n="explorer" data-langlink>explorer ↗</a>
+  <a href="http://localhost:18090/" target="_blank" data-i18n="wallet" data-langlink>wallet ↗</a>
+  <span class="lang" role="group" aria-label="language"><button data-lang="en">EN</button><button data-lang="pt-BR">PT-BR</button></span>
 </header>
 <div class="grid">
   <div class="col">
     <div class="card">
-      <h2>Roteiro</h2>
+      <h2 data-i18n="scenario">Scenario</h2>
       <select id="scen"></select>
       <div class="desc" id="sdesc"></div>
-      <div class="narr" id="narr">Escolha um roteiro e avance passo a passo, ou ligue o automático.</div>
+      <div class="narr" id="narr"></div>
       <div class="ctrl">
-        <button class="primary" id="btnNext">▶ próximo passo</button>
-        <button id="btnAuto">⏵ automático</button>
-        <button id="btnReset">↺ recomeçar roteiro</button>
+        <button class="primary" id="btnNext" data-i18n="next">▶ next step</button>
+        <button id="btnAuto">⏵ automatic</button>
+        <button id="btnReset" data-i18n="restart">↺ restart scenario</button>
       </div>
     </div>
     <div class="card steps" id="steps"></div>
   </div>
   <div class="col">
-    <div class="card" style="flex:1;display:flex;flex-direction:column"><h2>Comandos executados (ao vivo)</h2><div id="log"></div></div>
-    <div class="card"><h2>Ações avulsas</h2><div class="actions" id="actions"></div></div>
+    <div class="card" style="flex:1;display:flex;flex-direction:column"><h2 data-i18n="commands">Executed commands (live)</h2><div id="log"></div></div>
+    <div class="card"><h2 data-i18n="actions">Standalone actions</h2><div class="actions" id="actions"></div></div>
   </div>
   <div class="col">
-    <div class="card" style="flex:1;padding:6px"><iframe src="http://localhost:18080" title="topologia"></iframe></div>
+    <div class="card" style="flex:1;padding:6px"><iframe id="topo" data-src="http://localhost:18080/" title="topology"></iframe></div>
   </div>
 </div>
 <script>
 const $ = s => document.querySelector(s);
-let scenarios = [], current = null, state = {};
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+let scenarios = [], actions = [], current = null, state = {};
 
-async function init() {
-  scenarios = await (await fetch('/api/scenarios')).json();
-  $('#scen').innerHTML = scenarios.map(s => `<option value="${s.id}">${s.title}</option>`).join('');
-  $('#scen').onchange = () => load($('#scen').value);
-  const actions = await (await fetch('/api/actions')).json();
-  $('#actions').innerHTML = actions.map(a => `
-    <div class="act" title="${a.help}"><button data-a="${a.id}">${a.label}</button>
-      ${a.fields ? `<div class="row">${a.fields.map((f, i) => `<input placeholder="${f}" value="${a.defaults[i]}" data-for="${a.id}">`).join('')}</div>` : ''}</div>`).join('');
+// ---------- i18n: English by default, pt-BR as second language ----------
+const I18N = {
+  en: {
+    sim: 'simulator', topology: 'topology ↗', explorer: 'explorer ↗', wallet: 'wallet ↗',
+    scenario: 'Scenario', next: '▶ next step', restart: '↺ restart scenario',
+    commands: 'Executed commands (live)', actions: 'Standalone actions',
+    ready: 'ready', running: 'running…', autoOn: 'automatic', auto: '⏵ automatic', stopAuto: '⏸ stop automatic',
+    intro: 'Pick a scenario and advance step by step, or turn on automatic mode.',
+    end: '<b>End of scenario.</b> Use the standalone actions to keep experimenting.',
+  },
+  'pt-BR': {
+    sim: 'simulador', topology: 'topologia ↗', explorer: 'explorador ↗', wallet: 'carteira ↗',
+    scenario: 'Roteiro', next: '▶ próximo passo', restart: '↺ recomeçar roteiro',
+    commands: 'Comandos executados (ao vivo)', actions: 'Ações avulsas',
+    ready: 'pronto', running: 'executando…', autoOn: 'automático', auto: '⏵ automático', stopAuto: '⏸ parar automático',
+    intro: 'Escolha um roteiro e avance passo a passo, ou ligue o automático.',
+    end: '<b>Fim do roteiro.</b> Use as ações avulsas para continuar experimentando.',
+  },
+};
+const LANG_KEY = 'minibtc.lang';
+const norm = l => /^pt/i.test(l || '') ? 'pt-BR' : (/^en/i.test(l || '') ? 'en' : null);
+let lang = norm(new URLSearchParams(location.search).get('lang')) || norm(localStorage.getItem(LANG_KEY)) || 'en';
+const t = k => I18N[lang][k] ?? I18N.en[k];
+const pt = () => lang === 'pt-BR';
+// tr picks the pt-BR field (e.g. titlePt) when Portuguese is on and it is set.
+const tr = (o, f) => (pt() && o[f + 'Pt']) || o[f] || '';
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function setLang(l) {
+  lang = l;
+  localStorage.setItem(LANG_KEY, l);
+  applyLang();
+}
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  propagateLang();
+  document.querySelectorAll('[data-i18n]').forEach(el => el.textContent = t(el.dataset.i18n));
+  document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+  renderScenarios();
+  renderActions();
+  if (current) $('#sdesc').textContent = tr(current, 'description');
+  else $('#narr').textContent = t('intro');
+  renderState();
+}
+
+function renderScenarios() {
+  const sel = $('#scen').value;
+  $('#scen').innerHTML = scenarios.map(s => `<option value="${esc(s.id)}">${esc(tr(s, 'title'))}</option>`).join('');
+  if (sel) $('#scen').value = sel;
+}
+
+function renderActions() {
+  // keep what the user typed in the argument boxes across language switches
+  const typed = [...document.querySelectorAll('[data-for]')].map(i => i.value);
+  $('#actions').innerHTML = actions.map(a => {
+    const fields = (pt() && a.fieldsPt) || a.fields;
+    return `
+    <div class="act" title="${esc(tr(a, 'help'))}"><button data-a="${esc(a.id)}">${esc(tr(a, 'label'))}</button>
+      ${fields ? `<div class="row">${fields.map((f, i) => `<input placeholder="${esc(f)}" value="${esc(a.defaults[i])}" data-for="${esc(a.id)}">`).join('')}</div>` : ''}</div>`;
+  }).join('');
+  const inputs = document.querySelectorAll('[data-for]');
+  if (typed.length === inputs.length) inputs.forEach((i, k) => i.value = typed[k]);
   document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
     const args = [...document.querySelectorAll(`[data-for="${b.dataset.a}"]`)].map(i => i.value.trim());
     post('/api/action', { action: b.dataset.a, args });
   });
+}
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+
+async function init() {
+  scenarios = await (await fetch('/api/scenarios')).json();
+  $('#scen').onchange = () => load($('#scen').value);
+  actions = await (await fetch('/api/actions')).json();
+  applyLang();
   load(scenarios[0].id);
   const es = new EventSource('/api/log');
   es.onmessage = e => addLog(JSON.parse(e.data));
@@ -102,23 +168,27 @@ async function load(id) {
   await post('/api/load?id=' + id);
   current = scenarios.find(s => s.id === id);
   $('#scen').value = id;
-  $('#sdesc').textContent = current.description;
+  $('#sdesc').textContent = tr(current, 'description');
   refresh();
 }
 
 async function refresh() {
   state = await (await fetch('/api/state')).json();
-  $('#dot').classList.toggle('on', state.busy);
-  $('#busytxt').textContent = state.busy ? 'executando…' : state.auto ? 'automático' : 'pronto';
+  renderState();
+}
+
+function renderState() {
+  $('#dot').classList.toggle('on', !!state.busy);
+  $('#busytxt').textContent = state.busy ? t('running') : state.auto ? t('autoOn') : t('ready');
   $('#btnNext').disabled = state.busy || !current || state.index >= current.steps.length;
-  $('#btnAuto').textContent = state.auto ? '⏸ parar automático' : '⏵ automático';
-  if (!current) return;
+  $('#btnAuto').textContent = state.auto ? t('stopAuto') : t('auto');
+  if (!current || state.index === undefined) return;
   const cur = state.busy ? state.index - 1 : state.index;
   $('#steps').innerHTML = current.steps.map((s, i) => `<div class="step ${i < state.index - (state.busy ? 1 : 0) ? 'done' : ''} ${i === cur ? 'cur' : ''}">
-    <i>${String(i + 1).padStart(2, '0')}</i>${s.title || '<span style="opacity:.6">' + s.action + '</span>'}</div>`).join('');
+    <i>${String(i + 1).padStart(2, '0')}</i>${esc(tr(s, 'title')) || '<span style="opacity:.6">' + esc(s.action) + '</span>'}</div>`).join('');
   const st = current.steps[Math.min(cur, current.steps.length - 1)];
-  if (st) $('#narr').innerHTML = `<b>${st.title || st.action}</b><br>${st.narration || ''}`;
-  if (state.index >= current.steps.length && !state.busy) $('#narr').innerHTML = '<b>Fim do roteiro.</b> Use as ações avulsas para continuar experimentando.';
+  if (st) $('#narr').innerHTML = `<b>${esc(tr(st, 'title') || st.action)}</b><br>${esc(tr(st, 'narration'))}`;
+  if (state.index >= current.steps.length && !state.busy) $('#narr').innerHTML = t('end');
 }
 
 function addLog(line) {
@@ -138,6 +208,16 @@ function addLog(line) {
 $('#btnNext').onclick = () => post('/api/next');
 $('#btnAuto').onclick = () => post('/api/auto?on=' + (state.auto ? 0 : 1));
 $('#btnReset').onclick = () => load(current.id);
+document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+
+// The other pages live on other ports (another origin = another localStorage),
+// so the chosen language is passed along in the URL.
+function propagateLang() {
+  const q = 'lang=' + encodeURIComponent(lang);
+  document.querySelectorAll('[data-langlink]').forEach(a => { a.href = a.href.split('?')[0] + '?' + q; });
+  const f = document.getElementById('topo');
+  if (!f.src.endsWith(q)) f.src = f.dataset.src + '?' + q; // reloads the embedded topology only when the language changes
+}
 init();
 </script>
 </body>

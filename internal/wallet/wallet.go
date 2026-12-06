@@ -1,5 +1,5 @@
-// Package wallet gerencia chaves e monta/assina transações. A carteira NÃO faz
-// parte do consenso: ela só precisa produzir transações que os nós aceitem.
+// Package wallet manages keys and builds/signs transactions. The wallet is NOT
+// part of consensus: it only needs to produce transactions that nodes accept.
 package wallet
 
 import (
@@ -19,10 +19,10 @@ import (
 	"minibtc/internal/core"
 )
 
-// Wallet é um par de chaves Ed25519 com um nome amigável.
+// Wallet is an Ed25519 key pair with a friendly name.
 type Wallet struct {
 	Name    string `json:"name"`
-	Seed    string `json:"seed"` // 32 bytes hex: a chave privada (guarde em segredo!)
+	Seed    string `json:"seed"` // 32 bytes hex: the private key (keep it secret!)
 	PubKey  string `json:"pubkey"`
 	Address string `json:"address"`
 	Created string `json:"created"`
@@ -51,16 +51,16 @@ func fromSeed(name string, seed []byte) *Wallet {
 func (w *Wallet) PrivateKey() (ed25519.PrivateKey, error) {
 	seed, err := hex.DecodeString(w.Seed)
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, errors.New("seed inválida")
+		return nil, errors.New("invalid seed")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// ---- armazenamento: um arquivo JSON por carteira num diretório ----
+// ---- storage: one JSON file per wallet in a directory ----
 
 var nameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 
-// DefaultDir: $MINIBTC_WALLETS ou ~/.minibtc/wallets.
+// DefaultDir: $MINIBTC_WALLETS or ~/.minibtc/wallets.
 func DefaultDir() string {
 	if d := os.Getenv("MINIBTC_WALLETS"); d != "" {
 		return d
@@ -75,10 +75,10 @@ func (s Store) path(name string) string { return filepath.Join(s.Dir, name+".jso
 
 func (s Store) Create(name string) (*Wallet, error) {
 	if !nameRe.MatchString(name) {
-		return nil, errors.New("nome inválido (use letras, números, _ ou -)")
+		return nil, errors.New("invalid name (use letters, digits, _ or -)")
 	}
 	if _, err := os.Stat(s.path(name)); err == nil {
-		return nil, fmt.Errorf("carteira %q já existe", name)
+		return nil, fmt.Errorf("wallet %q already exists", name)
 	}
 	w, err := New(name)
 	if err != nil {
@@ -87,7 +87,7 @@ func (s Store) Create(name string) (*Wallet, error) {
 	return w, s.save(w)
 }
 
-// LoadOrCreate é usado pelo minerador: cria a carteira na primeira execução.
+// LoadOrCreate is used by the miner: it creates the wallet on the first run.
 func (s Store) LoadOrCreate(name string) (*Wallet, bool, error) {
 	if w, err := s.Load(name); err == nil {
 		return w, false, nil
@@ -107,7 +107,7 @@ func (s Store) save(w *Wallet) error {
 func (s Store) Load(name string) (*Wallet, error) {
 	data, err := os.ReadFile(s.path(name))
 	if err != nil {
-		return nil, fmt.Errorf("carteira %q não encontrada em %s", name, s.Dir)
+		return nil, fmt.Errorf("wallet %q not found in %s", name, s.Dir)
 	}
 	var w Wallet
 	if err := json.Unmarshal(data, &w); err != nil {
@@ -136,33 +136,33 @@ func (s Store) List() ([]*Wallet, error) {
 	return out, nil
 }
 
-// ResolveAddress aceita um endereço hex ou o nome de uma carteira local.
+// ResolveAddress accepts a hex address or the name of a local wallet.
 func (s Store) ResolveAddress(nameOrAddr string) (string, error) {
 	if core.ValidAddress(nameOrAddr) {
 		return nameOrAddr, nil
 	}
 	w, err := s.Load(nameOrAddr)
 	if err != nil {
-		return "", fmt.Errorf("%q não é endereço válido nem carteira conhecida", nameOrAddr)
+		return "", fmt.Errorf("%q is neither a valid address nor a known wallet", nameOrAddr)
 	}
 	return w.Address, nil
 }
 
-// ---- montagem de transações ----
+// ---- transaction building ----
 
-// BuildTx escolhe UTXOs (maiores primeiro), cria a saída para o destino e o
-// troco de volta para a própria carteira, e assina todas as entradas.
+// BuildTx picks UTXOs (largest first), creates the output to the recipient and
+// the change back to the wallet itself, and signs every input.
 func BuildTx(w *Wallet, utxos []core.AddressUtxo, to string, amount, fee int64) (*core.Tx, error) {
 	if amount <= 0 || fee < 0 {
-		return nil, errors.New("valor/taxa inválidos")
+		return nil, errors.New("invalid amount/fee")
 	}
 	priv, err := w.PrivateKey()
 	if err != nil {
 		return nil, err
 	}
 	pub, _ := hex.DecodeString(w.PubKey)
-	// Maiores primeiro; empate decidido pelo outpoint (determinístico: duas
-	// carteiras com a mesma visão escolhem as mesmas moedas).
+	// Largest first; ties broken by outpoint (deterministic: two wallets
+	// with the same view pick the same coins).
 	sort.Slice(utxos, func(i, j int) bool {
 		if utxos[i].Value != utxos[j].Value {
 			return utxos[i].Value > utxos[j].Value
@@ -184,14 +184,14 @@ func BuildTx(w *Wallet, utxos []core.AddressUtxo, to string, amount, fee int64) 
 		got += u.Value
 	}
 	if got < need {
-		return nil, fmt.Errorf("saldo gastável insuficiente: tem %s, precisa %s", FormatCoins(got), FormatCoins(need))
+		return nil, fmt.Errorf("insufficient spendable balance: have %s, need %s", FormatCoins(got), FormatCoins(need))
 	}
 	tx.Outputs = append(tx.Outputs, core.TxOut{Value: amount, Address: to})
 	if change := got - need; change > 0 {
 		tx.Outputs = append(tx.Outputs, core.TxOut{Value: change, Address: w.Address})
 	}
-	// Todas as chaves públicas precisam estar preenchidas ANTES de assinar,
-	// pois o SigHash compromete a transação inteira.
+	// All public keys must be filled in BEFORE signing, because the
+	// SigHash commits to the entire transaction.
 	sh := tx.SigHash()
 	for i := range tx.Inputs {
 		tx.Inputs[i].Sig = ed25519.Sign(priv, sh[:])
@@ -203,22 +203,22 @@ func FormatCoins(sats int64) string {
 	return fmt.Sprintf("%d.%08d", sats/core.Coin, sats%core.Coin)
 }
 
-// ParseCoins converte "1.5" em satoshis sem usar float.
+// ParseCoins converts "1.5" into satoshis without using floats.
 func ParseCoins(s string) (int64, error) {
 	whole, frac, _ := strings.Cut(s, ".")
 	if len(frac) > 8 {
-		return 0, errors.New("no máximo 8 casas decimais")
+		return 0, errors.New("at most 8 decimal places")
 	}
 	frac += strings.Repeat("0", 8-len(frac))
 	var w, f int64
 	if _, err := fmt.Sscanf(whole+" "+frac, "%d %d", &w, &f); err != nil {
-		return 0, fmt.Errorf("valor inválido %q", s)
+		return 0, fmt.Errorf("invalid amount %q", s)
 	}
 	return w*core.Coin + f, nil
 }
 
-// BuildCustomTx gasta exatamente as UTXOs dadas e cria exatamente as saídas
-// dadas (o que sobrar vira taxa). Útil para geradores de carga e testes.
+// BuildCustomTx spends exactly the given UTXOs and creates exactly the given
+// outputs (whatever is left over becomes the fee). Useful for load generators and tests.
 func BuildCustomTx(w *Wallet, inputs []core.AddressUtxo, outputs []core.TxOut) (*core.Tx, error) {
 	priv, err := w.PrivateKey()
 	if err != nil {
@@ -236,28 +236,28 @@ func BuildCustomTx(w *Wallet, inputs []core.AddressUtxo, outputs []core.TxOut) (
 	return tx, nil
 }
 
-// Import cria uma carteira a partir de uma seed existente (hex, 32 bytes).
+// Import creates a wallet from an existing seed (hex, 32 bytes).
 func (s Store) Import(name, seedHex string) (*Wallet, error) {
 	if !nameRe.MatchString(name) {
-		return nil, errors.New("nome inválido (use letras, números, _ ou -)")
+		return nil, errors.New("invalid name (use letters, digits, _ or -)")
 	}
 	if _, err := os.Stat(s.path(name)); err == nil {
-		return nil, fmt.Errorf("carteira %q já existe", name)
+		return nil, fmt.Errorf("wallet %q already exists", name)
 	}
 	seed, err := hex.DecodeString(strings.TrimSpace(seedHex))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, errors.New("seed inválida: esperado 64 caracteres hex")
+		return nil, errors.New("invalid seed: expected 64 hex characters")
 	}
 	w := fromSeed(name, seed)
 	return w, s.save(w)
 }
 
-// Remove arquiva a carteira em <dir>/.removidas (nunca apaga a chave de vez).
+// Remove archives the wallet in <dir>/.removed (it never deletes the key for good).
 func (s Store) Remove(name string) error {
 	if !nameRe.MatchString(name) {
-		return errors.New("nome inválido")
+		return errors.New("invalid name")
 	}
-	trash := filepath.Join(s.Dir, ".removidas")
+	trash := filepath.Join(s.Dir, ".removed")
 	if err := os.MkdirAll(trash, 0o700); err != nil {
 		return err
 	}

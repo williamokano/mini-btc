@@ -16,7 +16,7 @@ type Peer struct {
 	s       *Server
 	conn    net.Conn
 	inbound bool
-	addr    string // endereço discado (saída) ou remoto (entrada)
+	addr    string // dialed address (outbound) or remote address (inbound)
 
 	send chan *Message
 	quit chan struct{}
@@ -25,13 +25,13 @@ type Peer struct {
 	mu            sync.Mutex
 	ver           *VersionMsg
 	ready         bool
-	listenAddr    string // onde ESTE peer aceita conexões
+	listenAddr    string // where THIS peer accepts connections
 	height        int64
 	work          *big.Int
 	lastRecv      time.Time
 	connectedAt   time.Time
-	known         map[core.Hash]struct{} // inventário que o peer já conhece
-	syncStop      core.Hash              // último hash de um lote cheio de inv
+	known         map[core.Hash]struct{} // inventory the peer already knows
+	syncStop      core.Hash              // last hash of a full inv batch
 	lastGetBlocks time.Time
 	lastLocTip    core.Hash
 }
@@ -50,7 +50,7 @@ func (p *Peer) Send(m *Message) {
 	case p.send <- m:
 	case <-p.quit:
 	case <-time.After(30 * time.Second):
-		p.Close("fila de envio travada")
+		p.Close("send queue stuck")
 	}
 }
 
@@ -72,7 +72,7 @@ func (p *Peer) writeLoop() {
 			}
 			p.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 			if _, err := p.conn.Write(append(data, '\n')); err != nil {
-				p.Close("erro de escrita: " + err.Error())
+				p.Close("write error: " + err.Error())
 				return
 			}
 		case <-p.quit:
@@ -89,21 +89,21 @@ func (p *Peer) readLoop() {
 		if !sc.Scan() {
 			err := sc.Err()
 			if err == nil {
-				err = errors.New("conexão encerrada")
+				err = errors.New("connection closed")
 			}
 			p.Close(err.Error())
 			return
 		}
 		var m Message
 		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
-			p.Close("mensagem malformada")
+			p.Close("malformed message")
 			return
 		}
 		p.mu.Lock()
 		p.lastRecv = time.Now()
 		ready := p.ready
 		p.mu.Unlock()
-		// Antes do handshake, só version/verack são aceitas.
+		// Before the handshake, only version/verack are accepted.
 		if !ready && m.Type != MsgVersion && m.Type != MsgVerack {
 			continue
 		}
@@ -136,7 +136,7 @@ func (p *Peer) nodeID() uint64 {
 	return p.ver.NodeID
 }
 
-// PeerInfo é a visão pública de um peer (API / explorador).
+// PeerInfo is the public view of a peer (API / explorer).
 type PeerInfo struct {
 	Addr        string `json:"addr"`
 	ListenAddr  string `json:"listenAddr"`

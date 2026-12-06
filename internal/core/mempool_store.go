@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 )
 
-// FileMempoolStore grava o CHECKPOINT da mempool num arquivo JSONL (uma tx
-// por linha), como o mempool.dat do Bitcoin Core. As mudanças entre
-// checkpoints ficam no WAL (mempool_wal.go). A escrita é atômica: arquivo
-// temporário + rename, então uma queda no meio nunca corrompe o anterior.
+// FileMempoolStore writes the mempool CHECKPOINT to a JSONL file (one tx per
+// line), like Bitcoin Core's mempool.dat. Changes between checkpoints live in
+// the WAL (mempool_wal.go). The write is atomic: temporary file + rename, so a
+// crash midway never corrupts the previous one.
 type FileMempoolStore struct{ Path string }
 
 func NewFileMempoolStore(dir string) *FileMempoolStore {

@@ -1,7 +1,7 @@
-// Comando txgen: gerador de carga. Gasta UTXOs maduras das carteiras de
-// origem dividindo cada uma em várias saídas para carteiras aleatórias. Como
-// a mempool só aceita tx que gastam saídas confirmadas, a divisão multiplica
-// as UTXOs disponíveis a cada bloco e sustenta um volume alto de transações.
+// Command txgen: a load generator. It spends mature UTXOs from the source
+// wallets, splitting each one into several outputs to random wallets. Since
+// the mempool only accepts txs that spend confirmed outputs, the splitting
+// multiplies the available UTXOs with each block and sustains a high transaction volume.
 //
 //	txgen -node http://n1:8080 -from bob,dave -to alice,bob,carol,dave,zoe -rate 20 -duration 2m
 package main
@@ -27,17 +27,17 @@ type addrResp struct {
 }
 
 func main() {
-	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "URL da API do nó")
-	from := flag.String("from", "bob,dave", "carteiras que gastam")
-	to := flag.String("to", "alice,bob,carol,dave,zoe,yuri,xavi,wanda", "carteiras que recebem (criadas se não existirem)")
-	rate := flag.Float64("rate", 20, "transações por segundo")
-	duration := flag.Duration("duration", 2*time.Minute, "por quanto tempo gerar")
-	outputs := flag.Int("outputs", 4, "saídas por transação (fan-out)")
-	feeStr := flag.String("fee", "0.0001", "taxa por transação (nível baixo)")
-	feeHighStr := flag.String("fee-high", "", "taxa do nível alto (vazio = um nível só)")
-	highPct := flag.Float64("high-pct", 20, "porcentagem de tx que pagam a taxa alta")
-	logPath := flag.String("log", "", "arquivo JSONL com cada tx enviada (para análise)")
-	dir := flag.String("wallets", wallet.DefaultDir(), "diretório das carteiras")
+	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:18081"), "node API URL")
+	from := flag.String("from", "bob,dave", "wallets that spend")
+	to := flag.String("to", "alice,bob,carol,dave,zoe,yuri,xavi,wanda", "wallets that receive (created if they do not exist)")
+	rate := flag.Float64("rate", 20, "transactions per second")
+	duration := flag.Duration("duration", 2*time.Minute, "how long to generate for")
+	outputs := flag.Int("outputs", 4, "outputs per transaction (fan-out)")
+	feeStr := flag.String("fee", "0.0001", "fee per transaction (low tier)")
+	feeHighStr := flag.String("fee-high", "", "high-tier fee (empty = single tier)")
+	highPct := flag.Float64("high-pct", 20, "percentage of txs that pay the high fee")
+	logPath := flag.String("log", "", "JSONL file with every tx sent (for analysis)")
+	dir := flag.String("wallets", wallet.DefaultDir(), "wallets directory")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[txgen] ")
@@ -61,7 +61,7 @@ func main() {
 		defer f.Close()
 		out = json.NewEncoder(f)
 	}
-	var tipHeight atomic.Int64 // altura atual, para medir a espera em blocos
+	var tipHeight atomic.Int64 // current height, to measure the wait in blocks
 	go func() {
 		for {
 			var st node.Status
@@ -116,13 +116,13 @@ func main() {
 	tick := time.NewTicker(time.Duration(float64(time.Second) / *rate))
 	report := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
-	log.Printf("gerando ~%.0f tx/s por %s em %s; origens %s", *rate, *duration, *nodeURL, *from)
+	log.Printf("generating ~%.0f tx/s for %s on %s; sources %s", *rate, *duration, *nodeURL, *from)
 	for time.Now().Before(deadline) {
 		select {
 		case <-report.C:
 			var st node.Status
 			api.Get("/api/status", &st)
-			log.Printf("enviadas %d, rejeitadas %d | nó %s altura %d, mempool %d, UTXOs na fila %d", sent, failed, st.Name, st.Height, st.Mempool, len(queue))
+			log.Printf("sent %d, rejected %d | node %s height %d, mempool %d, queued UTXOs %d", sent, failed, st.Name, st.Height, st.Mempool, len(queue))
 			continue
 		case <-tick.C:
 		}
@@ -136,13 +136,15 @@ func main() {
 		queue = queue[:len(queue)-1]
 		used[c.u.OutPoint] = true
 
-		tier, txFee := "baixa", fee
+		// Tier values "low" / "high" are data keys read by
+		// scripts/feemarket.py from the -log JSONL: keep them stable.
+		tier, txFee := "low", fee
 		if *feeHighStr != "" && rand.Float64()*100 < *highPct {
-			tier, txFee = "alta", feeHigh
+			tier, txFee = "high", feeHigh
 		}
 		k := *outputs
 		spend := c.u.Value - txFee
-		for k > 1 && spend/int64(k) < core.Coin/1000 { // saídas de no mínimo 0.001
+		for k > 1 && spend/int64(k) < core.Coin/1000 { // outputs of at least 0.001
 			k--
 		}
 		outs := make([]core.TxOut, k)
@@ -157,7 +159,7 @@ func main() {
 		if err != nil {
 			failed++
 			if failed%50 == 1 {
-				log.Printf("rejeitada: %v", err)
+				log.Printf("rejected: %v", err)
 			}
 			continue
 		}
@@ -167,7 +169,7 @@ func main() {
 				"feeRate": float64(txFee) / float64(tx.Size()), "sentMs": time.Now().UnixMilli(), "sentHeight": tipHeight.Load()})
 		}
 	}
-	log.Printf("fim: %d transações enviadas, %d rejeitadas", sent, failed)
+	log.Printf("done: %d transactions sent, %d rejected", sent, failed)
 }
 
 func envOr(k, def string) string {

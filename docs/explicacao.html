@@ -19,6 +19,9 @@
   nav a { display: block; color: var(--muted); text-decoration: none; font-size: 14px; padding: 5px 8px; border-radius: 6px; }
   nav a:hover, nav a.on { color: var(--text); background: #1b2330; }
   nav a span { color: var(--accent); font-family: var(--mono); font-size: 12px; margin-right: 6px; }
+  nav .lang { font-size: 11px; color: var(--muted); margin-bottom: 12px; }
+  nav .lang a { display: inline; padding: 0; font-size: 11px; color: var(--a); background: none; }
+  nav .lang a:hover { text-decoration: underline; background: none; }
   main { margin-left: 250px; max-width: 1180px; padding: 0 40px 120px; }
   section { padding: 56px 0 24px; border-bottom: 1px solid var(--line); }
   h2 { font-size: 30px; margin: 0 0 6px; line-height: 1.2; }
@@ -75,6 +78,7 @@
 </head>
 <body>
 <nav>
+  <div class="lang"><a href="explanation.html">English</a> · Português (Brasil)</div>
   <h1><b>₿</b> mini-btc</h1>
   <div class="sub">o whitepaper de 2008, em Go, numa rede nossa</div>
   <a href="#intro"><span>00</span>Visão geral</a>
@@ -150,20 +154,20 @@
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>modelo UTXO</span></div><pre data-go>// OutPoint aponta para uma saída específica: (txid, índice).
+      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>modelo UTXO</span></div><pre data-go>// OutPoint points to a specific output: (txid, index).
 type OutPoint struct {
 	TxID  Hash   `json:"txid"`
 	Index uint32 `json:"index"`
 }
 
 type TxIn struct {
-	Prev   OutPoint // qual saída estou gastando
-	PubKey Bytes    // chave pública Ed25519 que prova a posse
-	Sig    Bytes    // assinatura
+	Prev   OutPoint // which output I am spending
+	PubKey Bytes    // Ed25519 public key that proves ownership
+	Sig    Bytes    // signature
 }
 
 type TxOut struct {
-	Value   int64  // em satoshis
+	Value   int64  // in satoshis
 	Address string // hex(SHA256(pubkey)[:20])
 }</pre></div>
     </div>
@@ -176,7 +180,7 @@ type TxOut struct {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>verificação</span></div><pre data-go>// SigHash é o que cada entrada assina.
+      <div class="code"><div class="file"><span>internal/core/tx.go</span><span>verificação</span></div><pre data-go>// SigHash is what each input signs.
 func (tx *Tx) SigHash() Hash { return DoubleSHA256(tx.serialize(false)) }
 
 func AddressFromPubKey(pub []byte) string {
@@ -184,14 +188,14 @@ func AddressFromPubKey(pub []byte) string {
 	return hex.EncodeToString(h[:20])
 }
 
-// VerifyInput confere que a entrada i prova a posse da saída gasta.
+// VerifyInput checks that input i proves ownership of the spent output.
 func (tx *Tx) VerifyInput(i int, spent TxOut, sigHash Hash) error {
 	in := tx.Inputs[i]
 	if AddressFromPubKey(in.PubKey) != spent.Address {
-		return fmt.Errorf("chave pública não corresponde ao endereço")
+		return fmt.Errorf("public key does not match the address")
 	}
 	if !ed25519.Verify(in.PubKey, sigHash[:], in.Sig) {
-		return fmt.Errorf("assinatura inválida")
+		return fmt.Errorf("invalid signature")
 	}
 	return nil
 }</pre></div>
@@ -215,10 +219,10 @@ func (tx *Tx) VerifyInput(i int, spent TxOut, sigHash Hash) error {
       <div class="code"><div class="file"><span>internal/core/utxo.go</span><span>connectBlock</span></div><pre data-go>for j, input := range tx.Inputs {
 	e, ok := lookup(input.Prev)
 	if !ok {
-		return nil, fmt.Errorf("entrada %s inexistente ou já gasta (gasto duplo?)", input.Prev)
+		return nil, fmt.Errorf("input %s missing or already spent (double spend?)", input.Prev)
 	}
 	if e.Coinbase && height-e.Height < p.CoinbaseMaturity {
-		return nil, fmt.Errorf("gasta coinbase imatura")
+		return nil, fmt.Errorf("spends immature coinbase")
 	}
 	if err := tx.VerifyInput(j, e.Out, sigHash); err != nil {
 		return nil, err
@@ -226,7 +230,7 @@ func (tx *Tx) VerifyInput(i int, spent TxOut, sigHash Hash) error {
 	in += e.Out.Value
 	spentInBlock[input.Prev] = true
 }
-if in < out { /* não se cria dinheiro do nada */ }
+if in < out { /* no money out of thin air */ }
 fees += in - out</pre></div>
     </div>
   </div>
@@ -246,16 +250,16 @@ fees += in - out</pre></div>
       <span class="tag p">prática</span>
       <div class="code"><div class="file"><span>internal/core/block.go</span><span>cabeçalho</span></div><pre data-go>type BlockHeader struct {
 	Version    uint32
-	PrevBlock  Hash   // encadeia os blocos (§3)
-	MerkleRoot Hash   // resumo de todas as tx (§7)
+	PrevBlock  Hash   // chains the blocks together (§3)
+	MerkleRoot Hash   // digest of all txs (§7)
 	Timestamp  int64
-	Bits       uint32 // target compacto (dificuldade)
-	Nonce      uint32 // o que o minerador varia (§4)
+	Bits       uint32 // compact target (difficulty)
+	Nonce      uint32 // what the miner varies (§4)
 }
 
 func (h *BlockHeader) Hash() Hash { return DoubleSHA256(h.Serialize()) }
 
-// MerkleRoot no estilo do Bitcoin: duplica o último em níveis ímpares.
+// Bitcoin-style MerkleRoot: duplicates the last one on odd levels.
 for len(level) > 1 {
 	if len(level)%2 == 1 {
 		level = append(level, level[len(level)-1])
@@ -286,15 +290,15 @@ for len(level) > 1 {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/pow.go</span><span>validação + trabalho</span></div><pre data-go>// em Block.CheckSanity:
+      <div class="code"><div class="file"><span>internal/core/pow.go</span><span>validação + trabalho</span></div><pre data-go>// in Block.CheckSanity:
 target := CompactToBig(b.Header.Bits)
 if HashToBig(b.Hash()).Cmp(target) > 0 {
-	return errors.New("proof-of-work insuficiente: hash > target")
+	return errors.New("insufficient proof-of-work: hash > target")
 }
 
-// CalcWork = número esperado de hashes para achar um bloco:
-// 2^256 / (target+1). A "cadeia mais longa" do paper é, na
-// prática, a de maior SOMA de trabalho.
+// CalcWork = expected number of hashes to find a block:
+// 2^256 / (target+1). The paper's "longest chain" is, in
+// practice, the one with the greatest SUM of work.
 func CalcWork(bits uint32) *big.Int {
 	target := CompactToBig(bits)
 	denom := new(big.Int).Add(target, big.NewInt(1))
@@ -331,15 +335,15 @@ func CalcWork(bits uint32) *big.Int {
       <div class="code"><div class="file"><span>internal/core/chain.go</span><span>nextBits</span></div><pre data-go>func (c *Chain) nextBits(parent *blockNode) uint32 {
 	next := parent.height + 1
 	if next%c.p.RetargetInterval != 0 {
-		return parent.header.Bits // fora da janela: mantém
+		return parent.header.Bits // outside the window: keep it
 	}
 	first := c.ancestor(parent, next-c.p.RetargetInterval)
 	expected := (parent.height - first.height) * spacing
 	actual := parent.header.Timestamp - first.header.Timestamp
 	actual = clamp(actual, expected/4, expected*4)
 	t := CompactToBig(parent.header.Bits)
-	t.Mul(t, big.NewInt(actual))   // blocos rápidos => target menor
-	t.Div(t, big.NewInt(expected)) //                => mais difícil
+	t.Mul(t, big.NewInt(actual))   // fast blocks => smaller target
+	t.Div(t, big.NewInt(expected)) //             => harder
 	return BigToCompact(min(t, c.p.PowLimit))
 }</pre></div>
     </div>
@@ -371,9 +375,9 @@ func CalcWork(bits uint32) *big.Int {
     <div>
       <span class="tag p">prática</span>
       <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maintainConnections</span></div><pre data-go>func (s *Server) maintainConnections() {
-	// DNS seeds: na primeira vez, se o caderno está vazio ou a cada 30s
+	// DNS seeds: the first time, if the notebook is empty, or every 30s
 	if needDNS || s.book.Len() == 0 {
-		s.querySeeds() // net.LookupHost("seed") => vários IPs
+		s.querySeeds() // net.LookupHost("seed") => several IPs
 	}
 	_, out := s.counts()
 	for _, addr := range s.book.Candidates(alreadyConnected) {
@@ -385,10 +389,10 @@ func CalcWork(bits uint32) *big.Int {
 	}
 }
 
-// no handshake:
-if v.NodeID == s.nodeID { // meu IP veio do DNS seed
+// in the handshake:
+if v.NodeID == s.nodeID { // my own IP came from the DNS seed
 	s.book.MarkSelf(p.addr)
-	p.Close("conexão consigo mesmo")
+	p.Close("connection to self")
 }</pre></div>
     </div>
   </div>
@@ -429,7 +433,7 @@ n2:
 	for h := c.tip().height; h > 0; h -= step {
 		loc = append(loc, c.active[h].hash)
 		if len(loc) >= 10 {
-			step *= 2 // passos exponenciais
+			step *= 2 // exponential steps
 		}
 	}
 	return append(loc, c.genesis.hash)
@@ -437,13 +441,13 @@ n2:
 
 func (c *Chain) BlocksAfter(locator []Hash, stop Hash, max int) []Hash {
 	start := int64(1)
-	for _, h := range locator { // 1º hash que está na MINHA cadeia
+	for _, h := range locator { // 1st hash that is on MY chain
 		if n := c.index[h]; n != nil && c.isActive(n) {
 			start = n.height + 1
 			break
 		}
 	}
-	// devolve active[start : start+max]
+	// returns active[start : start+max]
 }</pre></div>
     </div>
   </div>
@@ -455,7 +459,7 @@ func (c *Chain) BlocksAfter(locator []Hash, stop Hash, max int) []Hash {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maybeSync / onBlock</span></div><pre data-go>// maybeSync: se o peer tem mais trabalho acumulado, pedimos os blocos.
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maybeSync / onBlock</span></div><pre data-go>// maybeSync: if the peer has more accumulated work, we request the blocks.
 func (s *Server) maybeSync(p *Peer) {
 	if p.work.Cmp(s.backend.Tip().Work) > 0 {
 		s.sendGetBlocks(p, false)
@@ -466,10 +470,10 @@ func (s *Server) onBlock(p *Peer, m *Message) {
 	res, err := s.backend.ProcessBlock(msg.Block, p.addr)
 	switch res.Status {
 	case core.StatusOrphan:
-		// pai desconhecido: pedimos o que falta a partir do locator
+		// unknown parent: request what is missing, starting from the locator
 		s.sendGetBlocks(p, false)
 	case core.StatusNewTip:
-		s.AnnounceBlock(h, p) // repassa para os outros
+		s.AnnounceBlock(h, p) // relay it to the others
 	}
 }</pre></div>
     </div>
@@ -492,7 +496,7 @@ func (s *Server) onBlock(p *Peer, m *Message) {
 	msg := newMessage(MsgInv, InvMsg{[]InvItem{it}})
 	for _, p := range s.Peers() {
 		if p == except || p.knows(it.Hash) {
-			continue // não devolve para quem mandou
+			continue // don't send it back to whoever sent it
 		}
 		p.markKnown(it.Hash)
 		p.Send(msg)
@@ -537,8 +541,8 @@ func (s *Server) onInv(p *Peer, m *Message) {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>activateBestChain / reorganize</span></div><pre data-go>// Enquanto existir um ramo válido com MAIS trabalho que a ponta
-// atual, reorganiza para ele. Empate => fica com o que viu primeiro.
+      <div class="code"><div class="file"><span>internal/core/chain.go</span><span>activateBestChain / reorganize</span></div><pre data-go>// While there is a valid branch with MORE work than the current
+// tip, reorganize onto it. Tie => keep the one seen first.
 func (c *Chain) activateBestChain(res *ProcessResult) {
 	for {
 		best := c.bestCandidate()
@@ -546,7 +550,7 @@ func (c *Chain) activateBestChain(res *ProcessResult) {
 			return
 		}
 		if err := c.reorganize(best, res); err != nil {
-			continue // ramo marcado inválido; tenta o próximo
+			continue // branch marked invalid; try the next one
 		}
 		return
 	}
@@ -554,16 +558,16 @@ func (c *Chain) activateBestChain(res *ProcessResult) {
 
 func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
 	fork := target
-	for !c.isActive(fork) { fork = fork.parent } // 1. ancestral comum
-	for c.tip() != fork {                         // 2. desfaz ramo antigo
+	for !c.isActive(fork) { fork = fork.parent } // 1. common ancestor
+	for c.tip() != fork {                         // 2. undo old branch
 		disconnectBlock(c.utxo, c.undo[t.hash])
 		c.active = c.active[:len(c.active)-1]
 	}
-	for i, n := range attach {                    // 3. aplica ramo novo
+	for i, n := range attach {                    // 3. apply new branch
 		undo, err := connectBlock(c.utxo, n.block, n.height, c.p)
-		if err != nil {                           // 4. inválido: volta atrás
+		if err != nil {                           // 4. invalid: roll back
 			c.markInvalid(n)
-			/* desconecta attach[:i], reconecta detached */
+			/* disconnect attach[:i], reconnect detached */
 			return err
 		}
 	}
@@ -584,8 +588,8 @@ func (c *Chain) reorganize(target *blockNode, res *ProcessResult) error {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Update</span></div><pre data-go>// Uma tx pode gastar saídas de OUTRA tx da mempool (cadeia não
-// confirmada): o "view" é UTXO da cadeia + saídas da mempool.
+      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Update</span></div><pre data-go>// A tx may spend outputs of ANOTHER mempool tx (unconfirmed
+// chain): the "view" is the chain's UTXO + the mempool's outputs.
 lookup := func(op OutPoint) (UtxoEntry, bool) {
 	if parent := m.txs[op.TxID]; parent != nil {
 		return UtxoEntry{Out: parent.Tx.Outputs[op.Index]}, true
@@ -593,19 +597,19 @@ lookup := func(op OutPoint) (UtxoEntry, bool) {
 	return m.chain.LookupUtxo(op)
 }
 
-// Update, numa reorg: devolve as tx dos blocos desfeitos (do mais
-// antigo para o mais novo: pais antes das filhas) e revalida tudo.
+// Update, during a reorg: returns the txs of the undone blocks (from
+// oldest to newest: parents before children) and revalidates everything.
 for i := len(res.Disconnected) - 1; i >= 0; i-- {
 	cands = append(cands, res.Disconnected[i].Txs[1:]...)
 }
-cands = append(cands, mempoolAntiga...)
-for progress := true; progress; { // várias passadas: filhas
-	progress = false              // entram assim que o pai entra
+cands = append(cands, oldMempool...)
+for progress := true; progress; { // several passes: children
+	progress = false              // get in as soon as the parent does
 	for _, c := range pending {
 		if m.addLocked(c.tx) == nil { progress = true }
 	}
 }
-// o que sobrou gastava saídas que não existem no novo ramo: cai</pre></div>
+// whatever is left spent outputs that don't exist on the new branch: dropped</pre></div>
     </div>
   </div>
   <div class="tp">
@@ -619,13 +623,13 @@ for progress := true; progress; { // várias passadas: filhas
       <div class="code"><div class="file"><span>internal/core/chain.go</span><span>blockNode / acceptBlock</span></div><pre data-go>type blockNode struct {
 	hash      Hash
 	height    int64
-	chainWork *big.Int // soma do trabalho do gênesis até aqui
+	chainWork *big.Int // sum of the work from genesis up to here
 	parent    *blockNode
 	children  []*blockNode
 	invalid   bool
 }
 
-// acceptBlock: adiciona à árvore SEM mexer no UTXO set
+// acceptBlock: adds to the tree WITHOUT touching the UTXO set
 n := &blockNode{
 	parent:    parent,
 	height:    parent.height + 1,
@@ -655,7 +659,7 @@ c.index[hash] = n</pre></div>
     <div>
       <span class="tag p">prática</span>
       <div class="code"><div class="file"><span>cmd/miner/main.go</span><span>assemble + mine</span></div><pre data-go>func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
-	for _, tt := range t.Txs { // já vêm ordenadas por taxa/byte
+	for _, tt := range t.Txs { // already sorted by fee/byte
 		txs = append(txs, tt.Tx)
 		fees += tt.Fee
 	}
@@ -667,14 +671,14 @@ c.index[hash] = n</pre></div>
 	return b
 }
 
-// cada thread testa nonce = start, start+T, start+2T, ...
+// each thread tries nonce = start, start+T, start+2T, ...
 for nonce := uint64(start); nonce <= 0xffffffff; nonce += threads {
 	binary.BigEndian.PutUint32(buf[core.NonceOffset:], uint32(nonce))
 	if core.MeetsTarget(core.DoubleSHA256(buf), &target) {
-		result.CompareAndSwap(0, nonce|1<<32) // achou!
+		result.CompareAndSwap(0, nonce|1<<32) // found it!
 		stop.Store(true)
 	}
-	if stop.Load() { return } // a ponta mudou: recomeça
+	if stop.Load() { return } // the tip changed: start over
 }</pre></div>
     </div>
   </div>
@@ -685,14 +689,14 @@ for nonce := uint64(start); nonce <= 0xffffffff; nonce += threads {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/wallet/wallet.go</span><span>BuildTx</span></div><pre data-go>for _, u := range utxos { // maiores primeiro
+      <div class="code"><div class="file"><span>internal/wallet/wallet.go</span><span>BuildTx</span></div><pre data-go>for _, u := range utxos { // largest first
 	if got >= need { break }
-	if !u.Mature { continue } // coinbase precisa amadurecer
+	if !u.Mature { continue } // coinbase must mature
 	tx.Inputs = append(tx.Inputs, core.TxIn{Prev: u.OutPoint, PubKey: pub})
 	got += u.Value
 }
 tx.Outputs = append(tx.Outputs, core.TxOut{Value: amount, Address: to})
-if change := got - need; change > 0 { // troco
+if change := got - need; change > 0 { // change
 	tx.Outputs = append(tx.Outputs, core.TxOut{Value: change, Address: w.Address})
 }
 sh := tx.SigHash()
@@ -803,11 +807,11 @@ for i := range tx.Inputs {
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Entries</span></div><pre data-go>// maior taxa por byte primeiro...
+      <div class="code"><div class="file"><span>internal/core/mempool.go</span><span>Entries</span></div><pre data-go>// highest fee per byte first...
 sort.Slice(byRate, func(i, j int) bool {
 	return byRate[i].Fee*int64(byRate[j].Size) > byRate[j].Fee*int64(byRate[i].Size)
 })
-// ...mas SEMPRE com os pais antes das filhas
+// ...but ALWAYS with parents before children
 var visit func(e *MempoolEntry)
 visit = func(e *MempoolEntry) {
 	if emitted[e.ID] { return }
@@ -835,7 +839,7 @@ for _, tt := range t.Txs {       // já vem ordenado por taxa/byte
     <tr><td><b>alta</b></td><td>1.953</td><td>555 de 555</td><td><b>2 / 3 / 4</b></td><td><b>5 s / 17 s</b></td></tr>
     <tr><td>baixa</td><td>39</td><td>1.310 de 2.217*</td><td>10 / 20 / 36</td><td>60 s / 183 s</td></tr>
   </table>
-  <p class="muted" style="font-size:13px">* As 906 restantes eram o fim da fila e se perderam quando todos os nós foram reiniciados com a mempool só em memória. Hoje dá para evitar com <code>-mempool disk</code>: cada mudança vai para um write-ahead log na hora, com checkpoints periódicos (como o <code>mempool.dat</code> do Bitcoin Core, só que sem perder o que chegou desde o último salvamento); falta a carteira retransmitir o que não confirmou. Veja <code>scripts/feemarket.py</code> e o roteiro <code>mercado-de-taxas</code> do simulador.</p>
+  <p class="muted" style="font-size:13px">* As 906 restantes eram o fim da fila e se perderam quando todos os nós foram reiniciados com a mempool só em memória. Hoje dá para evitar com <code>-mempool disk</code>: cada mudança vai para um write-ahead log na hora, com checkpoints periódicos (como o <code>mempool.dat</code> do Bitcoin Core, só que sem perder o que chegou desde o último salvamento); falta a carteira retransmitir o que não confirmou. Veja <code>scripts/feemarket.py</code> e o roteiro <code>fee-market</code> do simulador.</p>
 </section>
 
 <!-- ================================================================ -->
@@ -854,21 +858,21 @@ for _, tt := range t.Txs {       // já vem ordenado por taxa/byte
     </div>
     <div>
       <span class="tag p">prática</span>
-      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maintainConnections</span></div><pre data-go>// NetGroup: como o Bitcoin Core, /16 para IPv4
+      <div class="code"><div class="file"><span>internal/p2p/server.go</span><span>maintainConnections</span></div><pre data-go>// NetGroup: like Bitcoin Core, /16 for IPv4
 func NetGroup(addr string) string {
 	v4 := net.ParseIP(host).To4()
 	return fmt.Sprintf("%d.%d", v4[0], v4[1])
 }
 
-// 1ª passada: grupos onde ainda não temos ninguém (diversidade)
-// 2ª passada: completa as vagas com quem sobrar
+// 1st pass: groups where we have no one yet (diversity)
+// 2nd pass: fill the remaining slots with whoever is left
 for pass := 0; pass < 2; pass++ {
 	for _, addr := range cands {
 		if pass == 0 && outByGroup[NetGroup(addr)] > 0 { continue }
 		if out >= s.cfg.MaxOutbound {
-			// vagas cheias e tudo num grupo só: uma conexão EXTRA
-			// para um grupo novo; se der certo, rebalance() desliga
-			// uma saída do grupo mais representado
+			// slots full and everything in a single group: one EXTRA
+			// connection to a new group; if it succeeds, rebalance()
+			// drops an outbound from the most represented group
 			go s.dialExtra(addr)
 		}
 		go s.dial(addr)
@@ -936,10 +940,10 @@ m.addLocked(c.tx, c.added)</pre></div>
       <span class="tag p">prática</span>
       <div class="code"><div class="file"><span>internal/node/partition.go</span></div><pre data-go>expected := float64(partitionWindow) / float64(spacing) // ~30
 got := n.blocksInWindow(now)
-p := poissonCDF(got, expected) // P(X <= got) com hashrate normal
-set("blocos-lentos", p < partitionPValue, /* mensagem */)
+p := poissonCDF(got, expected) // P(X <= got) at the normal hashrate
+set("slow-blocks", p < partitionPValue, /* message */)
 
-// perda brusca de peers: metade das conexões sumiu em 2 min
+// sudden peer loss: half of the connections vanished within 2 min
 drop := maxPeers >= 4 && float64(peers) <= float64(maxPeers)*0.5</pre></div>
     </div>
   </div>
@@ -954,20 +958,20 @@ drop := maxPeers >= 4 && float64(peers) <= float64(maxPeers)*0.5</pre></div>
       <div class="code"><div class="file"><span>internal/node/beacon.go</span></div><pre data-go>type BeaconSummary struct {
 	Height    int64
 	Work      string
-	TipHeader core.BlockHeader // 84 bytes: prova de trabalho
-	Locator   []core.Hash      // acha o ponto de divergência
+	TipHeader core.BlockHeader // 84 bytes: proof of work
+	Locator   []core.Hash      // finds the point of divergence
 }
 
-// anúncio mais pesado, que não conhecemos e com PoW válido?
+// a heavier announcement, unknown to us and with valid PoW?
 if w.Cmp(tip.Work) > 0 && !n.Chain.HasBlock(s.TipHeader.Hash()) &&
 	verifyHeader(s, params) == nil {
-	for _, h := range best.Locator { // 1º hash que está na NOSSA cadeia
+	for _, h := range best.Locator { // 1st hash that is on OUR chain
 		if active, height := n.Chain.IsActiveBlock(h); active {
 			fork = height
 			break
 		}
 	}
-	// "seus últimos tip-fork blocos serão revertidos; motivo: sem rota TCP"
+	// "your last tip-fork blocks will be reverted; reason: no TCP route"
 }</pre></div>
     </div>
   </div>
@@ -982,8 +986,8 @@ if w.Cmp(tip.Work) > 0 && !n.Chain.HasBlock(s.TipHeader.Hash()) &&
       <div class="code"><div class="file"><span>cmd/walletd/main.go</span><span>send</span></div><pre data-go>for _, u := range info.Utxos {
 	if u.SpentInMempool { continue }
 	if res, ok := reserved[outpointKey(u.OutPoint)]; ok {
-		// o nó diz "livre", mas ESTA carteira já gastou:
-		// nunca reutilizar (evita gasto duplo acidental)
+		// the node says "free", but THIS wallet already spent it:
+		// never reuse (avoids accidental double spends)
 		continue
 	}
 	if u.Mature && u.Confirmations >= need {
@@ -999,13 +1003,13 @@ if w.Cmp(tip.Work) > 0 && !n.Chain.HasBlock(s.TipHeader.Hash()) &&
   <h2><span class="n">16 · o simulador</span>Tudo isso, executando de verdade, passo a passo</h2>
   <p><code>go run ./cmd/sim</code> abre um painel em <code>http://localhost:18070</code> com <b>roteiros narrados</b> (no automático ou um passo por vez) e <b>ações avulsas</b> que comandam o Docker de verdade: separar e unir ilhas, adicionar e derrubar nós, gerar transações, pausar e reforçar mineradores, nó do gênesis e gasto duplo. A topologia ao vivo fica ao lado.</p>
   <div class="term"><span class="p">$</span> go run ./cmd/sim -list
-tres-ilhas         Três ilhas: descoberta, split-brain e reconciliação
-split-e-reorg      Split total; a ilha menor vira a principal (com hashrate, não com transações)
-pontes             Pontes: ponto único de falha vs. várias rotas
-gasto-duplo        Gasto duplo durante uma partição
-mercado-de-taxas   Mercado de taxas: fila e leilão por espaço no bloco
+three-islands      Three islands: discovery, split-brain and reconciliation
+split-and-reorg    Full split; the smaller island becomes the main chain (with hashrate, not transactions)
+bridges            Bridges: single point of failure vs. multiple routes
+double-spend       Double spend during a partition
+fee-market         Fee market: queue and auction for block space
 <span class="p">$</span> go run ./cmd/sim                      <span class="c"># painel: http://localhost:18070</span>
-<span class="p">$</span> go run ./cmd/sim -run pontes          <span class="c"># no terminal, ENTER a cada passo</span></div>
+<span class="p">$</span> go run ./cmd/sim -run bridges          <span class="c"># no terminal, ENTER a cada passo</span></div>
 </section>
 
 <!-- ================================================================ -->

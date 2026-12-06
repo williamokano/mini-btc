@@ -1,7 +1,7 @@
-// Comando miner: processo SEPARADO do nó (como um ASIC/pool real). Pede um
-// template ao nó, escolhe as transações, monta a coinbase pagando a si mesmo,
-// calcula o merkle root e testa nonces até achar hash <= target. Ao achar,
-// entrega o bloco ao nó, que valida e propaga para a rede.
+// Command miner: a process SEPARATE from the node (like a real ASIC/pool). It asks
+// the node for a template, picks the transactions, builds a coinbase paying itself,
+// computes the merkle root and tries nonces until it finds hash <= target. When it
+// does, it hands the block to the node, which validates it and relays it to the network.
 package main
 
 import (
@@ -30,14 +30,14 @@ type miner struct {
 	hashes  atomic.Uint64
 	extra   uint64
 	found   int
-	maxTxs  int        // política: limite de tx por bloco (0 = máximo do consenso)
-	last    blockStats // seleção do último bloco montado
+	maxTxs  int        // policy: tx limit per block (0 = consensus maximum)
+	last    blockStats // selection for the last assembled block
 }
 
-// blockStats descreve a "disputa" por espaço no bloco.
+// blockStats describes the "competition" for block space.
 type blockStats struct {
 	included   int
-	backlog    int // tx que ficaram de fora (fila)
+	backlog    int // txs left out (queue)
 	fees       int64
 	minFeeRate float64
 	maxFeeRate float64
@@ -46,13 +46,13 @@ type blockStats struct {
 type payout struct{ name, address string }
 
 func main() {
-	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:8080"), "URL da API do nó")
-	walletName := flag.String("wallet", "miner", "carteira que recebe as recompensas (criada se não existir)")
-	payTo := flag.String("payout", "", "lista de carteiras/endereços que se revezam recebendo blocos (ex.: alice,bob,carol)")
-	threads := flag.Int("threads", 1, "threads de mineração")
-	tag := flag.String("tag", "", "texto gravado na coinbase")
-	maxTxs := flag.Int("max-txs", 0, "política: no máximo N tx por bloco (0 = limite do consenso). Como o blockmaxweight do Bitcoin Core")
-	dir := flag.String("wallets", wallet.DefaultDir(), "diretório das carteiras")
+	nodeURL := flag.String("node", envOr("MINIBTC_NODE", "http://localhost:8080"), "node API URL")
+	walletName := flag.String("wallet", "miner", "wallet that receives the rewards (created if it does not exist)")
+	payTo := flag.String("payout", "", "list of wallets/addresses that take turns receiving block rewards (e.g. alice,bob,carol)")
+	threads := flag.Int("threads", 1, "mining threads")
+	tag := flag.String("tag", "", "text written into the coinbase")
+	maxTxs := flag.Int("max-txs", 0, "policy: at most N tx per block (0 = consensus limit). Like Bitcoin Core's blockmaxweight")
+	dir := flag.String("wallets", wallet.DefaultDir(), "wallets directory")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[miner] ")
@@ -74,12 +74,12 @@ func main() {
 			log.Fatal(err)
 		}
 		if created {
-			log.Printf("carteira %q criada em %s", t, store.Dir)
+			log.Printf("wallet %q created in %s", t, store.Dir)
 		}
 		m.payouts = append(m.payouts, payout{w.Name, w.Address})
 	}
 	for _, p := range m.payouts {
-		log.Printf("recompensas para %s (%s)", p.name, p.address)
+		log.Printf("rewards go to %s (%s)", p.name, p.address)
 	}
 	m.run()
 }
@@ -97,12 +97,12 @@ func (m *miner) run() {
 	for {
 		var tmpl node.Template
 		if err := m.api.Get("/api/template", &tmpl); err != nil {
-			log.Printf("nó indisponível (%v); tentando de novo...", err)
+			log.Printf("node unavailable (%v); retrying...", err)
 			time.Sleep(2 * time.Second)
 			labeled = false
 			continue
 		}
-		if !labeled { // rótulos cosméticos para o explorador
+		if !labeled { // cosmetic labels for the explorer
 			for _, p := range m.payouts {
 				m.api.Post("/api/label", map[string]string{"address": p.address, "name": p.name}, nil)
 			}
@@ -117,28 +117,28 @@ func (m *miner) run() {
 				Status string
 			}
 			if err := m.api.Post("/api/block", block, &res); err != nil {
-				log.Printf("bloco rejeitado pelo nó: %v", err)
+				log.Printf("block rejected by the node: %v", err)
 				continue
 			}
 			m.found++
 			m.next++
 			st := m.last
-			log.Printf("⛏  BLOCO ENCONTRADO altura=%d hash=%s → %s [%s] (total %d) | tx=%d taxas=%s taxa/byte %.1f..%.1f | ficaram na fila %d",
+			log.Printf("⛏  BLOCK FOUND height=%d hash=%s → %s [%s] (total %d) | tx=%d fees=%s fee/byte %.1f..%.1f | left in queue %d",
 				tmpl.Height, res.Hash.Short(), pay.name, res.Status, m.found, st.included,
 				wallet.FormatCoins(st.fees), st.minFeeRate, st.maxFeeRate, st.backlog)
 		}
 	}
 }
 
-// assemble monta o bloco candidato: coinbase + tx da mempool.
+// assemble builds the candidate block: coinbase + mempool txs.
 //
-// O template já vem ordenado por TAXA POR BYTE (o que um minerador racional
-// quer: maximizar o que ganha por espaço de bloco), com pais sempre antes das
-// filhas. Quando há mais tx que espaço, o minerador pega o prefixo: as mais
-// bem pagas entram, as baratas esperam. É um leilão pelo espaço do bloco.
+// The template already comes sorted by FEE PER BYTE (what a rational miner
+// wants: maximize earnings per unit of block space), with parents always before
+// children. When there are more txs than space, the miner takes the prefix: the
+// best-paying ones get in, the cheap ones wait. It is an auction for block space.
 func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
 	m.extra++
-	limit := t.MaxTxs - 1 // -1: a coinbase ocupa um lugar
+	limit := t.MaxTxs - 1 // -1: the coinbase takes one slot
 	if m.maxTxs > 0 && m.maxTxs < limit {
 		limit = m.maxTxs
 	}
@@ -159,7 +159,7 @@ func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
 	st.included, st.backlog = len(txs), len(t.Txs)-len(txs)
 	m.last = st
 	extra := make([]byte, 8, 8+len(m.tag))
-	binary.BigEndian.PutUint64(extra, m.extra) // extraNonce: muda o merkle root
+	binary.BigEndian.PutUint64(extra, m.extra) // extraNonce: changes the merkle root
 	extra = append(extra, m.tag...)
 	cb := core.NewCoinbase(t.Height, extra, []core.TxOut{{Value: t.Subsidy + st.fees, Address: payTo}})
 	b := &core.Block{Txs: append([]*core.Tx{cb}, txs...)}
@@ -170,9 +170,9 @@ func (m *miner) assemble(t *node.Template, payTo string) *core.Block {
 	return b
 }
 
-// mine testa nonces em paralelo. Para se: achou, esgotou os 2^32 nonces, a
-// ponta da rede mudou (alguém achou antes → nosso trabalho ficou obsoleto),
-// ou passou 15s (para incluir tx novas e atualizar o timestamp).
+// mine tries nonces in parallel. It stops if: a solution was found, the 2^32
+// nonces were exhausted, the network tip changed (someone found one first → our
+// work is stale), or 15s passed (to include new txs and refresh the timestamp).
 func (m *miner) mine(b *core.Block, prev core.Hash) (uint32, bool) {
 	target := core.TargetBytes(b.Header.Bits)
 	header := b.Header.Serialize()
@@ -180,7 +180,7 @@ func (m *miner) mine(b *core.Block, prev core.Hash) (uint32, bool) {
 	var result atomic.Uint64
 	var wg sync.WaitGroup
 
-	go func() { // vigia a ponta da rede
+	go func() { // watch the network tip
 		deadline := time.Now().Add(15 * time.Second)
 		for !stop.Load() {
 			time.Sleep(300 * time.Millisecond)
@@ -227,6 +227,6 @@ func (m *miner) mine(b *core.Block, prev core.Hash) (uint32, bool) {
 func (m *miner) reportHashrate() {
 	for range time.Tick(10 * time.Second) {
 		h := m.hashes.Swap(0)
-		fmt.Fprintf(os.Stderr, "[miner] hashrate ≈ %.2f MH/s, blocos achados: %d\n", float64(h)/10/1e6, m.found)
+		fmt.Fprintf(os.Stderr, "[miner] hashrate ≈ %.2f MH/s, blocks found: %d\n", float64(h)/10/1e6, m.found)
 	}
 }

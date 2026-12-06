@@ -15,30 +15,30 @@ func TestBeaconWarnsTheLighterPartition(t *testing.T) {
 	defer srv.Close()
 
 	m, _ := wallet.New("m")
-	small, big := newTestNode(t, "pequena"), newTestNode(t, "grande")
-	mineOn(t, small, m.Address, 3) // sem conexão P2P entre elas: partição
+	small, big := newTestNode(t, "minority"), newTestNode(t, "majority")
+	mineOn(t, small, m.Address, 3) // no P2P connection between them: partition
 	mineOn(t, big, m.Address, 6)
 	go small.beaconLoop(srv.URL)
 	go big.beaconLoop(srv.URL)
 
-	waitFor(t, "alerta na partição menor", func() bool {
+	waitFor(t, "warning on the smaller partition", func() bool {
 		for _, w := range small.Warnings() {
-			if w.Kind == "cadeia-maior-externa" && strings.Contains(w.Msg, "grande") && strings.Contains(w.Msg, "divergem desde a altura 0") {
+			if w.Kind == "heavier-external-chain" && strings.Contains(w.Msg, "majority") && strings.Contains(w.Msg, "diverge since height 0") {
 				return true
 			}
 		}
 		return false
 	})
 	for _, w := range big.Warnings() {
-		if w.Kind == "cadeia-maior-externa" {
-			t.Fatal("a partição maior não deveria alertar")
+		if w.Kind == "heavier-external-chain" {
+			t.Fatal("the larger partition should not warn")
 		}
 	}
-	// Reconectadas, o alerta some (a menor reorganiza e passa a conhecer a ponta).
+	// Once reconnected, the warning goes away (the smaller one reorgs and learns the tip).
 	small.P2P.AddNode(big.P2P.Addr())
-	waitFor(t, "alerta encerrado após reconexão", func() bool {
+	waitFor(t, "warning cleared after reconnection", func() bool {
 		for _, w := range small.Warnings() {
-			if w.Kind == "cadeia-maior-externa" {
+			if w.Kind == "heavier-external-chain" {
 				return false
 			}
 		}
@@ -48,9 +48,9 @@ func TestBeaconWarnsTheLighterPartition(t *testing.T) {
 
 func TestBeaconRejectsForgedHeader(t *testing.T) {
 	n := newTestNode(t, "x")
-	s := BeaconSummary{NodeID: "falso", Name: "mentiroso", Height: 999, Work: "999999999999999999999999"}
-	s.TipHeader.Bits = 0x207fffff // target fora do limite
+	s := BeaconSummary{NodeID: "fake", Name: "liar", Height: 999, Work: "999999999999999999999999"}
+	s.TipHeader.Bits = 0x207fffff // target beyond the limit
 	if _, behind := n.evaluateBeacon([]BeaconSummary{s}); behind {
-		t.Fatal("anúncio sem PoW válido não pode gerar alerta")
+		t.Fatal("an announcement without valid PoW must not raise a warning")
 	}
 }
